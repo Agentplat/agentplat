@@ -69,6 +69,10 @@ export interface ModelUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  /** Tokens read from cache, already included in inputTokens when reported. */
+  cachedInputTokens?: number;
+  /** Tokens written to cache, already included in inputTokens when reported. */
+  cacheCreationInputTokens?: number;
 }
 
 /** Why a model stopped generating. */
@@ -130,3 +134,6 @@ export interface ModelAdapter {
     context: ModelExecutionContext
   ): AsyncIterable<ModelStreamEvent>;
 }
+
+export { priceModelUsage, type ModelTokenPrice } from './usage-price.js';
+export { isDocumentQuestion } from './document-question.js';

@@ -97,6 +97,8 @@ export type AgentUsage = JsonObject & {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  cachedInputTokens?: number;
+  cacheCreationInputTokens?: number;
 };
 
 /** Provider-neutral details emitted when an agent run completes. */

@@ -729,3 +729,27 @@ test('toNextSseResponse does not emit an event completed after client abort', as
 
   assert.deepEqual(await pendingRead, { value: undefined, done: true });
 });
+
+test('session estimators receive optional cache usage and session totals preserve reported counts', async () => {
+  const platform = platformWith({ responsesByAgent: {
+    buyer: [{ output: 'A', completion: {
+      model: 'resolved-model',
+      usage: { inputTokens: 20, outputTokens: 1, totalTokens: 21, cachedInputTokens: 8 },
+    } }],
+    seller: [{ output: 'B', completion: {
+      usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12, cacheCreationInputTokens: 3 },
+    } }],
+  } });
+  const observed = [];
+  const session = platform.createSession({ speakers, maxRounds: 1, estimateCostUsd: ({ usage, model }) => {
+    observed.push({ ...usage, model });
+    return 0;
+  } });
+  const result = await session.run({ sessionId: 'cache-usage', input: 'Report usage.' });
+  assert.equal(observed[0].model, 'resolved-model');
+  assert.equal(observed[0].cachedInputTokens, 8);
+  assert.equal(observed[1].cacheCreationInputTokens, 3);
+  assert.equal(Object.hasOwn(observed[1], 'cachedInputTokens'), false);
+  assert.equal(result.usage.cachedInputTokens, 8);
+  assert.equal(result.usage.cacheCreationInputTokens, 3);
+});

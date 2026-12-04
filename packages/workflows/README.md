@@ -74,3 +74,29 @@ distribution summaries and a coverage monitor that distinguishes healthy,
 insufficient, stale and unavailable evidence. Outcome types, reasons, subjects
 and sources are opaque caller vocabulary; the package does not define a generic
 accuracy metric or treat missing outcomes as success.
+
+## Recoverable execution and settlement
+
+`runRecoverableExecution(identity, ports, prepare)` composes a single
+invocation with reservation, durable result storage and settlement. A caller
+can use it for a measured model call and deliver the resulting value after
+settlement. The caller supplies the operation identity, immutable input
+fingerprint, authority, result type and settlement policy.
+
+- The reservation port grants exclusive invocation authority for an operation.
+  Keep this decision durable for the retry horizon across workers and restarts.
+- The result port durably creates a record scoped to the operation before
+  settlement begins. A saved result survives settlement interruptions and
+  delivery retries. Reusing an operation key with different recorded input
+  returns `conflict`.
+- The settlement port uses the stored value and must make repeated calls for
+  that operation idempotent, including concurrent calls and lost receipts.
+- A reserved operation without a result returns `pending`. An invocation
+  whose outcome cannot be confirmed records `unconfirmed`. Both states
+  preserve the reservation for reconciliation. Resolve ambiguous attempts
+  using the caller's execution records and settlement policy.
+
+`prepare` validates inputs before reservation and returns the invocation
+function. Preparation must be free of external effects. Durability and
+isolation depend on the supplied ports. External delivery keeps its own
+idempotency key.

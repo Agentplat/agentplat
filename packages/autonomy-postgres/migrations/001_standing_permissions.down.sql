@@ -1,0 +1,1 @@
+DROP TABLE __AGENTPLAT_SCHEMA__.autonomy_standing_permissions;

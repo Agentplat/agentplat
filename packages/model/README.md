@@ -22,3 +22,17 @@ Room lifecycle. Those concerns remain in `@agentplat/runtime` and
 
 Provider SDKs belong in separate adapter packages. Applications that do not
 install those packages do not inherit their dependencies.
+
+## Reported token usage
+
+When a provider reports cache counts, `cachedInputTokens` and
+`cacheCreationInputTokens` are subsets of `inputTokens`. Omitted counts mean
+the adapter has no count for that category. A reported zero is preserved.
+
+`priceModelUsage(usage, price)` prices one reported model call in integer USD
+micros using caller-supplied rates in USD micros per million tokens. Provide a
+read or creation rate whenever the corresponding reported count is positive.
+Supply rates for the actual model and request tier. The function prices token
+usage from the response. Provider invoice reconciliation remains with the host.
+For a Chat Completions-compatible endpoint that supports final streaming usage,
+set `includeStreamUsage: true` on the adapter.

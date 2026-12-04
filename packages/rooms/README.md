@@ -505,3 +505,44 @@ closed. Existing owner-message and unadmitted external-event behavior is
 unchanged. Local tests establish bounded behavior only; release publication,
 policy activation, source permissions and live provider qualification remain
 separate host actions.
+
+## Agent mail channel
+
+`@agentplat/rooms/mail-channel` provides a provider-neutral mailbox for an agent with
+an authenticated owner and host-authorized private Room topics. Configure an
+address pool, verified account directory, topic authorization and send policy.
+Provisioning serializes address reservations across tenants in one store.
+`appendChat` and `privateThread` expose a topic transcript that combines private
+chat with mail to and from the owner. `correspondence` scopes the external view
+to one recipient, and `reviewInbox` and `fileInbound` expose clean unsolicited
+messages for manual filing. Address ownership and topic access are checked at
+each authorized operation.
+
+Only a trusted receiving adapter may construct the inbound envelope, including
+the actual recipient, independently validated sender and content verdict.
+Message-ID, In-Reply-To and References are correlation data. A domain, displayed
+From header or embedded instruction conveys no permissions. Even verified-owner
+mail is classified as data that requires authenticated confirmation before it
+can authorize an action. Correlation is scoped to the mailbox and participant,
+deduplicates wire and provider IDs, and can resolve replies after their parent
+arrives. Third-party messages have their own projection and never enter the
+owner's private transcript.
+
+`MailTransport.send` must be idempotent across a lost acknowledgment. The
+channel first persists the exact envelope with a stable key. A transport that
+cannot reconcile an uncertain provider submission must surface it for review
+before resending. Return the provider's final wire Message-ID if it differs
+from the application Message-ID. `SqliteMailChannelStore` implements the local
+transaction port for a dedicated SQLite connection. `LocalMailTransport` accepts
+an optional durable store to emulate idempotent delivery and capture messages
+without network use. Its synthetic reply helper is intended for local tests.
+
+For application delivery, `pendingInbound(access, limit?)` returns unacknowledged
+verified owner mail that starts a conversation, and owner or third-party mail
+resolved to an existing topic. Out-of-order replies become eligible as their
+correlation data arrives. The host calls `completeInbound(access, message.id)`
+only after its side effects succeed. Both methods are scoped to the authorized
+owner's mailbox. This is an at-least-once contract. Keep application effects
+idempotent by the stable entry ID, since concurrent readers or a crash before
+acknowledgement can present the same entry again. Acknowledging an entry keeps
+its message available in its conversation and suppresses subsequent delivery.

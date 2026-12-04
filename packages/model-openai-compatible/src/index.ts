@@ -31,6 +31,8 @@ export interface OpenAICompatibleModelAdapterOptions {
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
   capabilities?: Partial<ModelAdapterCapabilities>;
+  /** Request final token usage from endpoints that support streamed accounting. */
+  includeStreamUsage?: boolean;
 }
 
 /** Well-known OpenAI Chat Completions-compatible endpoints. */
@@ -200,6 +202,7 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
     }
     const apiKey = await this.resolveApiKey(context);
     const body = requestBody(request, model, stream);
+    if (stream && this.options.includeStreamUsage) body.stream_options = { include_usage: true };
     const response = await this.fetchImplementation(
       `${this.baseURL}/chat/completions`,
       {
@@ -480,10 +483,18 @@ function parseUsage(value: JsonValue | undefined): ModelUsage | undefined {
     inputTokens: numberValue(usage.prompt_tokens),
     outputTokens: numberValue(usage.completion_tokens),
     totalTokens: numberValue(usage.total_tokens),
+    ...cachedInputUsage(usage),
   };
   return Object.values(normalized).some((item) => item !== undefined)
     ? normalized
     : undefined;
+}
+
+function cachedInputUsage(usage: JsonObject): Pick<ModelUsage, 'cachedInputTokens'> {
+  const cached = numberValue(objectValue(usage.prompt_tokens_details)?.cached_tokens);
+  return cached !== undefined && Number.isSafeInteger(cached) && cached >= 0
+    ? { cachedInputTokens: cached }
+    : {};
 }
 
 function responseMetadata(payload: JsonObject): Metadata | undefined {

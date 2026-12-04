@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   AutonomyControllerV1,
   InMemoryAutonomyStoreV1,
+  StandingPermissionServiceV1,
   createAutonomyEvidenceWindowV1,
   createAutonomyPolicyV1,
   createAutonomyStateV1,
@@ -14,9 +15,11 @@ import { Pool } from "pg";
 
 import {
   PostgresAutonomyStoreV1,
+  PostgresStandingPermissionStoreV1,
   getMigrationStatus,
   rollbackMigrations,
   runMigrations,
+  runStandingPermissionMigrationsV1,
 } from "../dist/index.js";
 
 const integration = process.env.AGENTPLAT_POSTGRES_TEST === "1";
@@ -219,3 +222,94 @@ function evaluation(window, action, overrides = {}) {
     logicalTime: window.observedThrough,
   };
 }
+
+test(
+  "standing permissions persist across stores and serialize usage claims",
+  { skip: !integration },
+  async () => {
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const schema = `standing_${randomUUID().replaceAll("-", "")}`;
+    try {
+      await runMigrations(pool, { schema, createSchema: true });
+      const migration = { schema, createSchema: true };
+      assert.equal(
+        (await runStandingPermissionMigrationsV1(pool, migration))
+          .currentVersion,
+        1,
+      );
+      assert.equal(
+        (await runStandingPermissionMigrationsV1(pool, migration))
+          .currentVersion,
+        1,
+      );
+      assert.equal(
+        (await getMigrationStatus(pool, { schema })).currentVersion,
+        1,
+      );
+
+      const scope = {
+        tenantId: "tenant-a",
+        agentId: "agent-a",
+        ownerId: "owner-a",
+      };
+      const owner = {
+        tenantId: scope.tenantId,
+        actorId: scope.ownerId,
+        assurance: "authenticated_owner",
+      };
+      const target = {
+        operation: "notify",
+        situation: "threshold",
+        recipient: "contact-a",
+      };
+      const serviceFor = (permissionScope) =>
+        new StandingPermissionServiceV1(
+          new PostgresStandingPermissionStoreV1(pool, { schema }),
+          permissionScope,
+          () => 100,
+        );
+      const first = serviceFor(scope);
+      const review = await first.requestReview(
+        "review-a",
+        "Notify the contact",
+        {
+          ...target,
+          allowedLabels: ["routine"],
+          excludedLabels: [],
+          maxUses: 1,
+          maxPerCase: 1,
+          expiresAtMs: 200,
+        },
+      );
+      const restarted = serviceFor(scope);
+      await restarted.confirm(owner, review.id, review.reviewDigest);
+      const request = (id) => ({
+        ...target,
+        labels: ["routine"],
+        requestId: id,
+        caseId: id,
+        origin: "agent",
+        payloadDigest: "sha256:" + "a".repeat(64),
+      });
+      const claims = await Promise.all([
+        first.claim(request("first")),
+        restarted.claim(request("second")),
+      ]);
+      assert.equal(
+        claims.filter((claim) => claim.verdict === "allow").length,
+        1,
+      );
+      assert.ok(
+        claims.some((claim) => claim.reason === "permission_limit_reached"),
+      );
+      const other = serviceFor({ ...scope, ownerId: "owner-b" });
+      assert.equal(
+        (await other.inspect(request("other"))).reason,
+        "missing_permission",
+      );
+    } finally {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+    }
+  },
+);

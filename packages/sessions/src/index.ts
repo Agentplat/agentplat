@@ -43,12 +43,15 @@ export interface SessionMessage {
 }
 
 /** Aggregated provider-reported usage across completed turns. */
-export interface SessionUsage extends JsonObject {
+export type SessionUsage = JsonObject & {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
   reportedTurns: number;
-}
+  /** Partial totals across turns that report a cache count. */
+  cachedInputTokens?: number;
+  cacheCreationInputTokens?: number;
+};
 
 /** Stable reasons why an ephemeral session stopped. */
 export type SessionStopReason =
@@ -168,6 +171,8 @@ export interface SessionFallbackOptions {
 /** Provider usage available to a cost estimator after a turn completes. */
 export interface SessionCostContext {
   speaker: SessionSpeaker;
+  /** Resolved model reported by the provider for this turn, when available. */
+  model?: string;
   usage: AgentUsage;
   aggregateUsage: SessionUsage;
   round: number;
@@ -716,6 +721,7 @@ export class MultiAgentSession {
             ? normalizedCost(
                 this.options.estimateCostUsd({
                   speaker,
+                  ...(completion?.model ? { model: completion.model } : {}),
                   usage: reportedUsage,
                   aggregateUsage: { ...usage },
                   round,
@@ -1431,11 +1437,17 @@ function formatPersona(
   return details.join('\n');
 }
 
+const cacheFields = ['cachedInputTokens', 'cacheCreationInputTokens'] as const;
+
 function normalizedUsage(usage: AgentUsage | undefined): AgentUsage {
   return {
     inputTokens: normalizedCount(usage?.inputTokens),
     outputTokens: normalizedCount(usage?.outputTokens),
     totalTokens: normalizedCount(usage?.totalTokens),
+    ...Object.fromEntries(cacheFields.flatMap((key) => {
+      const count = usage?.[key];
+      return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? [[key, count]] : [];
+    })),
   };
 }
 
@@ -1447,6 +1459,10 @@ function addUsage(
   total.inputTokens += usage.inputTokens ?? 0;
   total.outputTokens += usage.outputTokens ?? 0;
   total.totalTokens += usage.totalTokens ?? 0;
+  for (const key of cacheFields) {
+    const count = usage[key];
+    if (count !== undefined) total[key] = (total[key] ?? 0) + count;
+  }
   if (providerReported) total.reportedTurns += 1;
 }
 

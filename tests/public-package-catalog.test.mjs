@@ -224,8 +224,8 @@ test("public package catalog is the ordered allowlist for release and pack smoke
     catalog.packages.map((entry) => entry.name),
     expectedPublicNames,
   );
-  assert.equal(expectedPublicPackageCount, 70);
-  assert.equal(publishable.length, 70);
+  assert.equal(expectedPublicPackageCount, 71);
+  assert.equal(publishable.length, 71);
   assert.deepEqual(
     catalog.packages
       .filter((entry) => !entry.publish)
