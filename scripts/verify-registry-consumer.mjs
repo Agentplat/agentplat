@@ -102,6 +102,7 @@ export const REGISTRY_PACKAGES = Object.freeze([
   "@agentplat/mesh-sim-postgres",
   "@agentplat/model",
   "@agentplat/model-anthropic",
+  "@agentplat/model-bedrock",
   "@agentplat/model-gemini",
   "@agentplat/model-openai-compatible",
   "@agentplat/planning-artifacts",

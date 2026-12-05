@@ -92,3 +92,23 @@ export class InMemoryToolRegistry implements ToolRegistry {
     return [...this.entries.values()].map(({ definition }) => definition);
   }
 }
+
+export { ScopedSourceReader, registerSourceReadTool } from "./scoped-reads.js";
+export type {
+  ScopedSourceReaderOptions,
+  SourceAddress,
+  SourceObservation,
+  SourceProvenance,
+  SourceReadAdapter,
+  SourceReadGrant,
+  SourceReaderScope,
+} from "./scoped-reads.js";
+
+export {
+  createReadOnlyBrowserAdapter,
+  readBoundedResponseText,
+} from "./read-only-browser.js";
+export type { ReadOnlyBrowser } from "./read-only-browser.js";
+
+export { createGmailReadAdapter, GMAIL_READ_ONLY_SCOPE } from "./gmail-read.js";
+export type { GmailReadAdapterOptions, GmailReadCredential } from "./gmail-read.js";

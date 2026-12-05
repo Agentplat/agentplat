@@ -528,6 +528,72 @@ export class ArtifactService {
   }
 }
 
+/** Verified tenant, owner and agent bound by the host to a private workspace. */
+export interface PrivateAgentArtifactScope {
+  readonly tenantId: AgentPlatID;
+  readonly actorId: AgentPlatID;
+  readonly agentId: AgentPlatID;
+}
+
+export interface PrivateAgentArtifacts {
+  /** Create an artifact visible only within this private agent scope. */
+  create(
+    input: Pick<
+      CreateArtifactInput,
+      "name" | "format" | "content" | "mimeType"
+    >,
+  ): Promise<ArtifactReference>;
+  /** Read the current or exact revision inside this private agent scope. */
+  read(id: AgentPlatID, revision?: number): Promise<ArtifactDocument>;
+}
+
+/** Bind owner-only, unlinked artifacts to a verified tenant, owner and agent. */
+export function bindPrivateAgentArtifacts(
+  service: ArtifactService,
+  { tenantId, actorId, agentId }: PrivateAgentArtifactScope,
+  options: { readonly ownerNamespace?: string } = {},
+): PrivateAgentArtifacts {
+  const ownerNamespace = options.ownerNamespace ?? "agentplat-private-agent";
+  if (
+    ![tenantId, actorId, agentId].every(
+      (id) => typeof id === "string" && id.trim(),
+    ) ||
+    !/^[a-z][a-z0-9-]{0,63}$/.test(ownerNamespace)
+  ) {
+    throw new ArtifactError("invalid", "invalid_private_agent_artifact_scope");
+  }
+  // Store ownership uses a reserved actor namespace. The tenant is already
+  // part of the store key; an ordered pair avoids ambiguous owner/agent IDs.
+  let context: Promise<TenantContext> | undefined;
+  const resolveContext = () =>
+    (context ??= digest(JSON.stringify([actorId, agentId])).then((hash) => ({
+      tenantId,
+      actor: {
+        actorId: `${ownerNamespace}:${hash.slice("sha256:".length)}`,
+        actorType: "machine",
+      },
+    })));
+  return {
+    async create({ name, format, content, mimeType }) {
+      return service.create(await resolveContext(), {
+        name,
+        format,
+        content,
+        mimeType,
+      });
+    },
+    async read(id, revision) {
+      const tenant = await resolveContext();
+      const document = await service.read(tenant, id, revision);
+      authorizeOwner(tenant, document.artifact);
+      if (document.artifact.links.roomId !== undefined) {
+        throw new ArtifactError("forbidden");
+      }
+      return document;
+    },
+  };
+}
+
 /** Retry queued events from an outbox-capable ArtifactStore. Delivery is at least once. */
 export function drainArtifactOutbox(
   store: ArtifactStore,
@@ -681,3 +747,12 @@ export const artifactFormats: readonly ArtifactFormat[] = Object.freeze([
   "html",
   "json",
 ]);
+
+export { createPrivateOwnerObjectStore } from "./private-objects.js";
+export type {
+  PrivateObjectTransport,
+  PrivateOwnerObjects,
+  PrivateOwnerObjectScope,
+} from "./private-objects.js";
+
+export { decodeTextDocument, type TextDocument } from "./document-text.js";

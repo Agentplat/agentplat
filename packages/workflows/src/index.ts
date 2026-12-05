@@ -8,6 +8,7 @@ import type {
   Timestamped,
 } from "@agentplat/core";
 
+export * from "./recoverable-execution.js";
 export * from "./v1-canonical.js";
 export * from "./v1-contracts.js";
 export * from "./v1-legacy.js";

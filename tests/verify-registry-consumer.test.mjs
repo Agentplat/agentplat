@@ -20,7 +20,7 @@ import {
   REGISTRY_TRUST_PACKAGE,
 } from "../scripts/verify-registry-consumer.mjs";
 
-test("registry consumer pins all 70 public packages to the exact release version", async () => {
+test("registry consumer pins all 71 public packages to the exact release version", async () => {
   const manifest = registryConsumerManifest("0.3.0-alpha.1");
   assert.deepEqual(Object.keys(manifest.dependencies), [...REGISTRY_PACKAGES]);
   assert.deepEqual(
@@ -28,7 +28,7 @@ test("registry consumer pins all 70 public packages to the exact release version
     new Set(["0.3.0-alpha.1"]),
   );
   assert.equal(manifest.private, true);
-  assert.equal(REGISTRY_PACKAGES.length, 70);
+  assert.equal(REGISTRY_PACKAGES.length, 71);
   const catalog = JSON.parse(
     await readFile(
       new URL("../config/public-packages.json", import.meta.url),

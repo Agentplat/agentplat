@@ -67,7 +67,7 @@ export class AnthropicModelAdapter implements ModelAdapter {
         model: request.model ?? this.options.defaultModel,
       };
       let content = '';
-      let final: JsonObject | undefined;
+      let reportedUsage: JsonObject | undefined;
       for await (const payload of sse(response.body)) {
         const type = text(payload.type);
         if (type === 'content_block_delta') {
@@ -78,12 +78,12 @@ export class AnthropicModelAdapter implements ModelAdapter {
             yield { type: 'text_delta', content: chunk };
           }
         }
-        if (type === 'message_delta')
-          final = object(payload.usage)
-            ? { ...payload, usage: payload.usage }
-            : payload;
+        // Usage fields are cumulative and provided across different events.
+        const update = type === 'message_start' ? object(object(payload.message)?.usage)
+          : type === 'message_delta' ? object(payload.usage) : undefined;
+        if (update) reportedUsage = { ...reportedUsage, ...update };
       }
-      const usage = usageOf(final?.usage);
+      const usage = usageOf(reportedUsage);
       yield {
         type: 'completed',
         result: {
@@ -193,18 +193,27 @@ function text(value: unknown): string | undefined {
 function usageOf(value: unknown): ModelUsage | undefined {
   const data = object(value);
   if (!data) return undefined;
-  const inputTokens = data.input_tokens;
-  const outputTokens = data.output_tokens;
-  return typeof inputTokens === 'number' || typeof outputTokens === 'number'
-    ? {
-        ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
-        ...(typeof outputTokens === 'number' ? { outputTokens } : {}),
-        totalTokens:
-          (typeof inputTokens === 'number' ? inputTokens : 0) +
-          (typeof outputTokens === 'number' ? outputTokens : 0),
-      }
-    : undefined;
+  const uncached = tokenCount(data.input_tokens);
+  const cached = tokenCount(data.cache_read_input_tokens);
+  const creation = tokenCount(data.cache_creation_input_tokens);
+  const outputTokens = tokenCount(data.output_tokens);
+  const inputTokens = uncached === undefined
+    ? undefined : uncached + (cached ?? 0) + (creation ?? 0);
+  if ([inputTokens, outputTokens, cached, creation].every((count) => count === undefined))
+    return undefined;
+  return {
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    ...(creation === undefined ? {} : { cacheCreationInputTokens: creation }),
+    totalTokens: (inputTokens ?? 0) + (outputTokens ?? 0),
+  };
 }
+
+function tokenCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 function result(payload: JsonObject): ModelResult {
   const blocks = Array.isArray(payload.content) ? payload.content : [];
   const content = blocks
@@ -213,13 +222,14 @@ function result(payload: JsonObject): ModelResult {
     .filter((block) => block?.type === 'text')
     .map((block) => text(block?.text) ?? '')
     .join('');
+  const usage = usageOf(payload.usage);
   return {
     id: text(payload.id),
     model: text(payload.model),
     content,
     finishReason:
       text(payload.stop_reason) === 'max_tokens' ? 'length' : 'stop',
-    ...(usageOf(payload.usage) ? { usage: usageOf(payload.usage) } : {}),
+    ...(usage ? { usage } : {}),
   };
 }
 async function* sse(

@@ -103,3 +103,24 @@ export async function rollbackMigrations(
     allowDataLoss: input.allowDataLoss,
   });
 }
+
+/** Opt-in ledger for standing permissions. */
+export async function runStandingPermissionMigrationsV1(
+  pool: Pool,
+  options: AutonomyPostgresMigrationOptionsV1 = {},
+): Promise<PostgresMigrationStatus> {
+  const name = "001_standing_permissions";
+  const [up, down] = await Promise.all([
+    readFile(new URL(`../migrations/${name}.up.sql`, import.meta.url), "utf8"),
+    readFile(
+      new URL(`../migrations/${name}.down.sql`, import.meta.url),
+      "utf8",
+    ),
+  ]);
+  return runPostgresMigrations(pool, {
+    applicationId: "@agentplat/autonomy-postgres/standing-permissions",
+    schema: options.schema,
+    createSchema: options.createSchema,
+    migrations: [{ version: 1, name, up, down, destructiveDown: true }],
+  });
+}

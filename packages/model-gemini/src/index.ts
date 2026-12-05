@@ -64,8 +64,11 @@ export class GeminiModelAdapter implements ModelAdapter {
       };
       let output = '';
       let latest: JsonObject | undefined;
+      let reportedUsage: JsonObject | undefined;
       for await (const data of sse(response.body)) {
         latest = data;
+        const usage = object(data.usageMetadata);
+        if (usage) reportedUsage = { ...reportedUsage, ...usage };
         const chunk = content(data);
         if (chunk) {
           output += chunk;
@@ -73,7 +76,7 @@ export class GeminiModelAdapter implements ModelAdapter {
         }
       }
       const parsed = parse(
-        latest ?? {},
+        { ...latest, ...(reportedUsage ? { usageMetadata: reportedUsage } : {}) },
         request.model ?? this.options.defaultModel
       );
       yield {
@@ -190,11 +193,15 @@ function parse(payload: JsonObject, model: string | undefined): ModelResult {
   const usage = object(payload.usageMetadata);
   const inputTokens = usage?.promptTokenCount;
   const outputTokens = usage?.candidatesTokenCount;
+  const cached = usage?.cachedContentTokenCount;
   const normalized: ModelUsage | undefined =
     typeof inputTokens === 'number' || typeof outputTokens === 'number'
       ? {
           ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
           ...(typeof outputTokens === 'number' ? { outputTokens } : {}),
+          ...(typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0
+            ? { cachedInputTokens: cached }
+            : {}),
           totalTokens:
             (typeof inputTokens === 'number' ? inputTokens : 0) +
             (typeof outputTokens === 'number' ? outputTokens : 0),

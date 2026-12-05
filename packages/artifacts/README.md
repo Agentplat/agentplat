@@ -109,3 +109,28 @@ artifacts by Room membership. The creator receives no bypass; revisions preserve
 the actual writer, `listRevisions` is authorized, and update cannot change Room
 scope. Unlinked artifacts retain owner access. Bind the policy to the verified
 request Room and actor. See [integration](../../docs/rooms/actor-private-conversations.md).
+
+### Private agent artifacts
+
+Use `bindPrivateAgentArtifacts(service, { tenantId, actorId, agentId })` to
+give one verified owner and agent a private create/read interface in their
+tenant. Each binding uses an owner-only identity derived from the exact
+owner and agent pair. Room access policies do not broaden this interface.
+Keep binding and artifact store credentials on the trusted host. If adopting
+with an existing actor prefix, set `ownerNamespace` to that stable reserved
+prefix and keep the same owner and agent IDs to preserve existing references.
+
+### Private owner objects
+
+`createPrivateOwnerObjectStore` complements revisioned artifacts with opaque
+binary objects. Bind the verified tenant and owner on the trusted host. The
+binding derives separate buckets from the tenant and owner, hashes object
+identifiers, lazily prepares a bucket on write, and verifies stored bytes against
+a caller-held SHA-256 digest. Retries with the same ID and bytes are idempotent.
+Reusing an ID with different bytes fails integrity verification.
+
+Supply a transport that enforces bucket privacy, encryption, conditional creation
+and bounded download. Reserve a bucket prefix for the deployment so independent
+deployments do not share a namespace. Persist the digest and authorization linkage
+in the host's metadata store. Private object storage does not issue public URLs
+or change the isolation of existing artifact revisions.

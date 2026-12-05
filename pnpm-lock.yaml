@@ -968,6 +968,12 @@ importers:
         specifier: workspace:^
         version: link:../model
 
+  packages/model-bedrock:
+    dependencies:
+      '@agentplat/model':
+        specifier: workspace:^
+        version: link:../model
+
   packages/model-gemini:
     dependencies:
       '@agentplat/core':

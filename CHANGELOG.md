@@ -30,6 +30,24 @@
   and notifications; accept attributed external/timer events without granting
   owner authority. See [conversation adoption](docs/planner/conversations.md).
 
+## 1.9.0
+
+- Add governed Agent Room mail with explicit inbound acknowledgement and recovery
+  of unacknowledged deliveries.
+- Add confirmed standing permissions with owner-scoped PostgreSQL persistence.
+- Add recoverable execution and settlement with durable receipts and reconciliation.
+- Add the Amazon Bedrock Converse adapter and account for reported cache usage.
+- Add bounded document text inputs and an explicit document question contract.
+
+- Add tenant- and owner-isolated immutable object storage with lazy bucket
+  provisioning, conditional writes and SHA-256 read verification.
+
+- Add a grant-bound personal Gmail reader and opt-in private artifact bindings
+  for a verified tenant, owner and agent.
+
+- Add scoped read-only source tools with per-agent grants, content provenance and
+  an offline browser adapter for rendering explicitly granted pages.
+
 ## 1.1.0 — in preparation, not published
 
 - Add opt-in instruction/purpose governance: owner controls, inceptions, signals,
