@@ -112,3 +112,15 @@ export type { ReadOnlyBrowser } from "./read-only-browser.js";
 
 export { createGmailReadAdapter, GMAIL_READ_ONLY_SCOPE } from "./gmail-read.js";
 export type { GmailReadAdapterOptions, GmailReadCredential } from "./gmail-read.js";
+
+export {
+  createAgentCoreBrowserReadAdapter,
+  registerAgentCoreCodeTool,
+} from './agentcore.js';
+export type {
+  AgentCoreBrowserSession,
+  AgentCoreCodeSession,
+  AgentCoreCodeToolOptions,
+  AgentCoreScript,
+  AgentCoreScriptLanguage,
+} from './agentcore.js';

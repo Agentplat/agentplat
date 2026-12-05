@@ -55,3 +55,12 @@ the agent's own mailbox address, and a token issued only for
 endpoint before reading a message. It returns only the subject and snippet.
 Use it as the adapter on a current scoped read grant, with the provider
 message ID as its trusted target.
+
+### AgentCore personal-agent tools
+
+Give a verified agent access to scoped web reads and approved scripts with
+`createAgentCoreBrowserReadAdapter` and `registerAgentCoreCodeTool`. The host
+supplies AWS session factories and authorizes the destination or exact script.
+The Browser renders a granted page offline. Code Interpreter receives only the
+approved script and returns bounded text output. Each managed session is stopped
+after use. See the [AgentCore example](../../examples/agentcore-personal-tools/).

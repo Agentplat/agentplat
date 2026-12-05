@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in AgentCore tools for scoped web reads and approved scripts, with a
+  public example for AWS Browser and Code Interpreter.
+
 - Add Groq and Mistral endpoint presets and explicit-endpoint Azure OpenAI /
   Microsoft Foundry and Amazon Bedrock Chat Completions presets to the existing
   model adapter. Add shared contract tests and an opt-in joint provider smoke
