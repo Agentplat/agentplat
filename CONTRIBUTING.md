@@ -33,6 +33,11 @@ an explicit changelog note and migration guidance.
 
 Do not commit credentials, tenant data, customer-specific code, production logs, signed URLs, or deployment secrets.
 
+Keep private consumer identities and materials outside this repository. Use
+synthetic examples and generic identifiers to demonstrate reusable behavior.
+Review filenames, links, fixture data, and generated artifacts as part of the
+contribution.
+
 Use industry terminology in public code, documentation, tests, fixtures,
 commits and pull requests. Every release also uses a non-empty external
 terminology denylist. Keep that file outside the checkout and run:

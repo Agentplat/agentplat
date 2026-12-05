@@ -16,8 +16,8 @@ materially lower cost per success without losing successes on any task. Neither
 outcome is presumed. Section 10 determines whether a second evaluation is warranted.
 
 The generalization scope is four tasks, with three repetitions per system.
-These are not 36 independent problems or a representative sample of Trafilea's
-work. The study does not measure human collaboration, approval, failure recovery,
+The repetitions measure consistency on these four tasks. The study does not
+measure human collaboration, approval, failure recovery,
 or specific Agent Mesh or Agent Morphogenesis capabilities. A system-level
 difference does not causally identify the mechanism responsible for it.
 
@@ -305,8 +305,7 @@ configuration against results from the four evaluated tasks.
 ## 8. Data for Federico's analysis
 
 Publish tables with stable keys and traces of tools, messages, and state changes.
-Private model reasoning and internal TrafiFlow data are not required. Harbor
-provides [ATIF](https://www.harborframework.com/docs/agents/trajectory-format)
+Use observable execution records and public benchmark data. Harbor provides [ATIF](https://www.harborframework.com/docs/agents/trajectory-format)
 for normalized trajectories; also preserve native records and their session
 links so conversions and usage totals can be audited.
 
