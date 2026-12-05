@@ -130,7 +130,7 @@ try {
           : path.join(artifacts, a.filename),
       ),
       "typescript@7.0.2",
-      "ws@8.21.1",
+      "ws@8.23.0",
     ],
     consumer,
   );
