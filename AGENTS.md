@@ -25,6 +25,16 @@ Use the smallest relevant package/example command while iterating. Preserve exis
 
 Use canonical AgentPlat terms. Prefer existing contracts and adapters over new parallel abstractions. Keep public APIs typed, backward-compatible within the release line, and covered by tests. Changes to schemas, protocol fixtures, evidence catalogs or release checks must include their corresponding verification.
 
+## Public repository boundary
+
+Treat everything in this checkout as publishable. When work draws on another
+project, carry over the general behavior and write an independent example
+with synthetic data and generic identifiers. Keep private project names,
+source code, data, infrastructure identifiers, and internal links outside
+the checkout. Apply this boundary to filenames, examples, fixtures, reports,
+generated artifacts, commits, and pull requests. Follow the public
+contribution audit in `CONTRIBUTING.md`.
+
 ## Canonical names
 
 AgentPlat Agent Room, AgentPlat Collaboration Protocol, AgentPlat Planner, AgentPlat Handoff, AgentPlat Collective Runtime, AgentPlat Agent Morphogenesis, AgentPlat Agent Mesh, AgentPlat Inference Control and AgentPlat Evidence Boundary.

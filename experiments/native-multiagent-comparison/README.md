@@ -4,9 +4,8 @@
 implemented, technical pilots performed, or results collected for this study.
 The budget is a proposal, not spending authorization. Design date: 2026-09-14.
 
-This study addresses Federico Moreno's request for a falsifiable question,
-public tasks, verifiable outcomes, and analyzable traces for a data science
-presentation related to TrafiFlow, without using internal data.
+The study uses public tasks, verifiable outcomes, and analyzable traces
+to answer a falsifiable question.
 
 **Question:** with the same Claude model, task tools, and budget, does a team
 coordinated by AgentPlat improve success or cost per success compared with
