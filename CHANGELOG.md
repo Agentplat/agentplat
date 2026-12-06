@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- Add opt-in AgentCore tools for scoped web reads and approved scripts, with a
-  public example for AWS Browser and Code Interpreter.
-
 - Add Groq and Mistral endpoint presets and explicit-endpoint Azure OpenAI /
   Microsoft Foundry and Amazon Bedrock Chat Completions presets to the existing
   model adapter. Add shared contract tests and an opt-in joint provider smoke
@@ -32,6 +29,11 @@
 - Preserve conversation identity through Planner delegation, workflow recovery
   and notifications; accept attributed external/timer events without granting
   owner authority. See [conversation adoption](docs/planner/conversations.md).
+
+## 1.10.0
+
+- Add opt-in AgentCore tools for scoped web reads and approved scripts, with a
+  public example for AWS Browser and Code Interpreter.
 
 ## 1.9.0
 
