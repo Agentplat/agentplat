@@ -2,13 +2,22 @@
 
 # AgentPlat
 
-**Build applications where humans and agents work together, with persistent state, approvals, and controlled execution on your own infrastructure.**
+**Build personal AI agents and bring them into shared Agent Rooms.**
 
-AgentPlat is an open-source TypeScript framework for persistent human-agent collaboration, with shared artifacts, human approvals and controlled execution on your infrastructure. AgentPlat Agent Rooms give your application participants, messages, tasks, versioned artifacts and human contributions. Apache-2.0 licensed public adapters let you choose models, storage and execution infrastructure.
+AgentPlat is an open-source TypeScript framework for agents with scoped tools,
+persistent state and human approvals. Start with a personal agent, add
+Agent Rooms when people and agents share work, and adopt collective coordination
+as your application needs it.
 
 [Website](https://agentplat.com) · [Documentation](https://doc.agentplat.com) · [GitHub](https://github.com/Agentplat/agentplat)
 
-> AgentPlat **1.5.0** is published on npm under `latest` across 70 coordinated packages. It adds opt-in native conversations, incremental evidence, situations, reviewed learning, shared periodic budgets and scheduled notices. See the [verified distribution](docs/releases/1.5.0-distribution.md), [1.5 adoption guide](docs/releases/1.5.0-adoption.md), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md). Consumer checks establish bounded integration, not production-scale validation.
+> AgentPlat **1.10.0** is published under npm `latest` across 71 coordinated packages. See the [verified release](docs/releases/1.10.0-distribution.md), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md).
+
+## Build a personal agent
+
+Use the [personal agent quickstart](docs/getting-started/personal-agent.md) to read
+a granted web page with AgentCore Browser and run an approved script with
+Code Interpreter using the published npm packages.
 
 ## A concrete use case
 

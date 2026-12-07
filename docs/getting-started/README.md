@@ -1,5 +1,8 @@
 # Choose an adoption path
 
+To build a personal agent with scoped web and script tools, start with the
+[AgentCore quickstart](personal-agent.md).
+
 | Goal                                         | Path                                                        | Minimum composition                                                           |
 | -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Generate text or try an ephemeral session    | [First execution](first-execution.md)                       | Framework and a model or mock provider                                        |

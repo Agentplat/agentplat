@@ -2,7 +2,7 @@
 
 AgentPlat is an open-source TypeScript framework for persistent human-agent collaboration, with shared artifacts, human approvals and controlled execution on your infrastructure.
 
-AgentPlat Agent Rooms provide the collaboration workspace. AgentPlat Collective Runtime and AgentPlat Agent Mesh add planning and distributed coordination when needed. [AgentPlat 1.5.0](docs/releases/1.5.0-distribution.md) is published under npm `latest`, with compatibility governed by `docs/stability.md`; source availability, registry distribution and operational evidence must be checked separately.
+AgentPlat Agent Rooms provide the collaboration workspace. AgentPlat Collective Runtime and AgentPlat Agent Mesh add planning and distributed coordination when needed. [AgentPlat 1.10.0](docs/releases/1.10.0-distribution.md) is published under npm `latest`, with compatibility governed by `docs/stability.md`; source availability, registry distribution and operational evidence must be checked separately.
 
 - Canonical repository: https://github.com/Agentplat/agentplat
 - Website: https://agentplat.com
@@ -14,6 +14,8 @@ AgentPlat Agent Rooms provide the collaboration workspace. AgentPlat Collective 
 - Selection guide: [`docs/when-to-use-agentplat.md`](docs/when-to-use-agentplat.md)
 - Practical guides: [`docs/getting-started/README.md`](docs/getting-started/README.md)
 - Reproducible evidence: [`docs/evidence-for-adopters.md`](docs/evidence-for-adopters.md)
+
+Build a [personal agent](docs/getting-started/personal-agent.md) with scoped Browser and Code Interpreter tools.
 
 ## Primary concepts
 
