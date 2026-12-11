@@ -40,6 +40,9 @@ Expected output: `Hello from the deterministic AgentPlat quick run.` This execut
 
 [Connect a real model](docs/getting-started/first-execution.md) when you are ready to make explicit provider calls.
 
+[Try Gemini Nano in Chrome](examples/chrome-local-chat/) to run a streaming chat
+through AgentPlat on your device.
+
 ## Choose your next step
 
 [When to use AgentPlat and alternatives](docs/when-to-use-agentplat.md) · [Evidence for adopters](docs/evidence-for-adopters.md)

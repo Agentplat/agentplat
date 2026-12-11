@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a Chrome Prompt API entry point to the Gemini adapter. The English
+  [local chat example](examples/chrome-local-chat/) streams on-device Gemini Nano
+  responses through AgentPlat without an inference backend.
+
 - Add Groq and Mistral endpoint presets and explicit-endpoint Azure OpenAI /
   Microsoft Foundry and Amazon Bedrock Chat Completions presets to the existing
   model adapter. Add shared contract tests and an opt-in joint provider smoke
