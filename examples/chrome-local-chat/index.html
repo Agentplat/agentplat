@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="theme-color" content="#f3f5fa" />
+    <title>Local Chat · AgentPlat</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./chat.js"></script>
+  </head>
+  <body>
+    <main class="chat" aria-labelledby="title">
+      <header>
+        <div>
+          <p class="brand">AgentPlat</p>
+          <h1 id="title">Local Chat</h1>
+        </div>
+        <button id="reset" class="secondary" type="button" disabled>
+          New conversation
+        </button>
+      </header>
+
+      <section class="model" aria-label="Model status">
+        <div>
+          <strong>Gemini Nano</strong>
+          <p id="model-status" role="status">Checking availability…</p>
+        </div>
+        <button id="setup" type="button" hidden>Enable model</button>
+        <progress
+          id="download"
+          aria-label="Model download"
+          max="1"
+          hidden
+        ></progress>
+      </section>
+
+      <section
+        id="conversation"
+        class="conversation"
+        aria-label="Conversation"
+        tabindex="0"
+      >
+        <div id="messages"></div>
+        <div id="empty">
+          <h2>What can I help you with?</h2>
+          <p>Messages are processed on this device.</p>
+        </div>
+      </section>
+
+      <form id="composer">
+        <label for="message">Your message</label>
+        <textarea
+          id="message"
+          rows="2"
+          placeholder="Write a message…"
+          required
+          disabled
+        ></textarea>
+        <div class="actions">
+          <p id="notice" role="status"></p>
+          <button id="stop" class="secondary" type="button" hidden>Stop</button>
+          <button id="send" type="submit" disabled>Send</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>
