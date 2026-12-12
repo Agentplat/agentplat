@@ -34,6 +34,11 @@ with Ctrl+C.
 ## Use the adapter in your application
 
 The example builds the adapter from this checkout and copies the compiled
-browser module into the static site. Bundler users can import
-`ChromeGeminiNanoModelAdapter` from `@agentplat/model-gemini/chrome` when
-pointing at the source package. This integration is a source preview.
+browser module into the static site. To use the published adapter in your own
+bundled browser project, install the package:
+
+```sh
+npm install --save-exact @agentplat/model-gemini@1.11.0
+```
+
+Import `ChromeGeminiNanoModelAdapter` from `@agentplat/model-gemini/chrome`.

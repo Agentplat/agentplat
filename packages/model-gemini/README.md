@@ -3,21 +3,16 @@
 Native, SDK-free adapter for Gemini's GenerateContent API. Supply `apiKey` or an
 execution-scoped `geminiApiKey`; the adapter never reads environment variables.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/model-gemini@next
+npm install --save-exact @agentplat/model-gemini@1.11.0
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Keep all `@agentplat/*` packages on the same release version. See the
+[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md).
 
-
-## Gemini Nano in Chrome (source preview)
+## Gemini Nano in Chrome
 
 The browser-only subpath `@agentplat/model-gemini/chrome` provides
 `ChromeGeminiNanoModelAdapter`, an English text adapter for Chrome's
