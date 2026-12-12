@@ -11,7 +11,7 @@ as your application needs it.
 
 [Website](https://agentplat.com) · [Documentation](https://doc.agentplat.com) · [GitHub](https://github.com/Agentplat/agentplat)
 
-> AgentPlat **1.10.0** is published under npm `latest` across 71 coordinated packages. See the [verified release](docs/releases/1.10.0-distribution.md), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md).
+> AgentPlat **1.11.0** is published under npm `latest` across 71 coordinated packages. See the [verified release](https://doc.agentplat.com/releases/1.11.0), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md).
 
 ## Build a personal agent
 
