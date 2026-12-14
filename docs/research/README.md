@@ -1,5 +1,7 @@
 # Research package index
 
+See the [research evidence archive policy](evidence-archives.md) for new large payloads.
+
 Status: living index for paper preparation. No empirical result is claimed.
 
 For runnable prototypes, benchmarks and local diagnostics, start with
@@ -13,6 +15,15 @@ contracts remain in the runtime and adaptive-mission documentation; these files
 organize that material for research communication.
 
 ## Core records
+
+- [Agent Mesh Campaign V28](mesh-campaign-v28.md) records the ineligible analytical
+  decision, completed execution and the limits of the available evidence.
+- [External obligations assessment](external-obligations-assessment.md) tracks
+  prospective pilot evidence against the frozen capability manifest.
+- [Verified benchmark replication](benchmark-replication.md) describes the
+  reference fixture and submission evidence.
+- [Comparative pilot protocol](comparative-pilot-protocol.md) defines common
+  measurements, recovery checks and review gates for proposed pilot work.
 
 - [Paper outline V1](./collective-control-paper-outline-v1.md): working title,
   research questions, contribution boundaries, methods and planned figures.

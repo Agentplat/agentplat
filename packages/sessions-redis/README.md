@@ -5,18 +5,14 @@ It stores only `sessionId -> owner instance` leases in Redis. The
 `AbortController` stays in the ECS task or Node process that owns the live
 provider stream; remote stop requests are routed to that owner over pub/sub.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/sessions-redis@next
+npm install --save-exact @agentplat/sessions-redis@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 Use separate command and subscriber connections (node-redis requires a
 dedicated connection while subscribed):

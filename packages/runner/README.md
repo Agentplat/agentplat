@@ -1,6 +1,15 @@
 # @agentplat/runner
 
-Portable client for AgentPlat Edge Runner Hub. Source capability; registry publication is a separate release step. No Node or PostgreSQL imports in this package.
+Portable client for AgentPlat Edge Runner Hub. No Node or PostgreSQL imports in this package.
+
+## Installation
+
+```sh
+npm install --save-exact @agentplat/runner@latest
+```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```ts
 import { AgentPlatRunnerClient } from '@agentplat/runner';
@@ -19,7 +28,15 @@ Browsers and Chrome Extension Service Workers use their global WebSocket. Node v
 
 The client answers application ping messages, reconnects with exponential backoff and jitter (500ms–30s), resets backoff after registration and limits local handler concurrency. Payloads/results are JSON values. Missing handlers or handler errors send a failed receipt. Handler execution is application logic.
 
-Delivery is **at least once**. A disconnected or timed out handler may still finish its external effects while the task is reassigned. Use task/application idempotency for external effects; a lease fence protects persisted results, not external systems. Responses are sent only through the socket that issued the task. A result from an earlier connection is never sent on a new connection.
+Delivery is **at least once**. Handlers may accept a second argument with
+`tenantId`, `taskId`, the delivery's `leaseId` and one-based `attempt`, its
+`deadlineAt` when available, and a cooperative `signal`. Use the tenant and task
+ID as a stable idempotency key for downstream effects. The signal aborts when the
+deadline expires, the delivering socket closes, or a compatible Hub cancels the
+lease. Finish promptly on abort so the runner can make capacity available.
+The client waits for outstanding handlers from a lost socket before reconnecting.
+In-flight external effects can finish after cancellation or reassignment.
+The client sends receipts only on the socket that delivered the task.
 
 Browser credentials travel in handshake query parameters because browsers cannot set arbitrary WebSocket headers. Use TLS and redact query strings in proxy logs. The Hub must verify the token's authorization for the requested tenant.
 

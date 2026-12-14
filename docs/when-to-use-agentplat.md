@@ -2,8 +2,12 @@
 
 AgentPlat is an open-source TypeScript framework for persistent human-agent
 collaboration, with shared artifacts, human approvals and controlled execution
-on your infrastructure. It is an Apache-2.0 developer preview. Review exact
-package versions and integration obligations before adopting it.
+on your infrastructure. AgentPlat is licensed under Apache-2.0. The coordinated
+stable npm packages follow the [1.x stability contract](stability.md).
+
+For an application, install the packages you need at a matching stable version
+from [npm](release-channels.md). Use the [source workspace](../CONTRIBUTING.md)
+to run repository examples or develop AgentPlat itself.
 
 ## Good starting problems
 
@@ -24,8 +28,8 @@ Start with [persistent collaboration](getting-started/persistent-collaboration.m
 For one model call, a provider SDK may be sufficient. For a short conversation
 without shared durable work, the [ephemeral execution path](getting-started/first-execution.md)
 can avoid Room infrastructure. If you require a fully managed application,
-ready-made business UI or general production guarantees, the preview framework
-does not supply those requirements by itself.
+ready-made business UI or general production guarantees, plan for the
+application and operating responsibilities described below.
 
 ## Compare the work model
 

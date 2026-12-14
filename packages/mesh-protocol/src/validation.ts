@@ -1,4 +1,12 @@
 import { canonicalizeJsonValue } from './canonical-json.js';
+import { validateMessageEnvelopeBindings } from './validation-envelope-bindings.js';
+import {
+  fail,
+  maximumAcceptanceWindowMs,
+  maximumLeaseDurationMs,
+  parseRfc3339,
+  ValidationFailure,
+} from './validation-primitives.js';
 import {
   normalizeMeshEvidenceAttestationV1,
   normalizeMeshEvidenceChallengeV1,
@@ -84,8 +92,6 @@ import {
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/;
 const base64UrlPattern = /^[A-Za-z0-9_-]+$/;
-const rfc3339Pattern =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const base64UrlAlphabet =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const maximumIssuePathLength = 256;
@@ -113,8 +119,7 @@ const minimumRecoveryWitnesses = 3;
 const maximumAuthorizedObservers = 32;
 const maximumObjectiveWorkItems = 1_000_000;
 const maximumBidWindowMs = 60 * 60 * 1_000;
-const maximumAcceptanceWindowMs = 15 * 60 * 1_000;
-const maximumLeaseDurationMs = 24 * 60 * 60 * 1_000;
+
 const maximumRecoveryGraceMs = 60 * 60 * 1_000;
 const maximumLeaseRenewals = 100;
 const maximumWorkCapabilityKeys = 32;
@@ -122,8 +127,6 @@ const maximumWorkTextBytes = 4_096;
 const maximumWorkListItems = 32;
 const maximumWorkListBytes = 16_384;
 const maximumCapacityReservationUnits = 1_000_000;
-const maximumWorkBidWindowMs = 60 * 60 * 1_000;
-const maximumWorkDeadlineMs = 30 * 24 * 60 * 60 * 1_000;
 const maximumWorkExecutionLifetimeMs = 5 * 60 * 1_000;
 const maximumEvidenceLifetimeMs = 5 * 60 * 1_000;
 const maximumEvidenceReferences = 32;
@@ -159,15 +162,6 @@ const topLevelOptionalKeys = Object.freeze([
   'extensions',
   'objectiveId',
 ]);
-
-class ValidationFailure extends Error {
-  constructor(
-    readonly code: MeshProtocolErrorCode,
-    readonly path: string
-  ) {
-    super(code);
-  }
-}
 
 /** Strictly parses any bounded JSON value without losing duplicate-key data. */
 export function parseMeshJson(
@@ -566,16 +560,14 @@ function validateEnvelope(
   if (payload.type !== type) {
     fail('type_payload_mismatch', '$["payload"]["type"]');
   }
-  validateMessageSpecificEnvelope(
-    type,
+  validateMessageEnvelopeBindings(payload, {
     sender,
     audience,
     objectiveId,
     causationId,
-    payload,
     sentAt,
-    expiresAt
-  );
+    expiresAt,
+  });
   validateEvidenceTrustBinding(
     tenantId,
     meshId,
@@ -3696,339 +3688,6 @@ function validateCriticalExtensions(
   return result;
 }
 
-function validateMessageSpecificEnvelope(
-  type: MeshMessagePayload['type'],
-  sender: MeshSender,
-  audience: MeshAudience,
-  objectiveId: string | undefined,
-  causationId: string | undefined,
-  payload: MeshMessagePayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  if (payload.type === 'peer.card') {
-    if (payload.subjectPeerId !== sender.peerId) {
-      fail('invalid_payload', '$["payload"]["subjectPeerId"]');
-    }
-    if (payload.instanceId !== sender.instanceId) {
-      fail('invalid_payload', '$["payload"]["instanceId"]');
-    }
-  } else if (
-    payload.type === 'peer.goodbye' &&
-    payload.instanceId !== sender.instanceId
-  ) {
-    fail('invalid_payload', '$["payload"]["instanceId"]');
-  } else if (
-    payload.type === 'capability.advertise' &&
-    payload.ownerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["ownerPeerId"]');
-  } else if (
-    (payload.type === 'objective.announce' ||
-      payload.type === 'objective.revise') &&
-    payload.issuerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["issuerPeerId"]');
-  } else if (
-    payload.type === 'work.offer' &&
-    payload.ownerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["ownerPeerId"]');
-  } else if (
-    payload.type === 'work.bid' &&
-    payload.bidderPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["bidderPeerId"]');
-  } else if (
-    payload.type === 'work.award' &&
-    payload.ownerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["ownerPeerId"]');
-  } else if (
-    (payload.type === 'work.accept' ||
-      payload.type === 'work.decline' ||
-      payload.type === 'work.progress' ||
-      payload.type === 'work.checkpoint' ||
-      payload.type === 'work.result' ||
-      payload.type === 'lease.renew') &&
-    payload.assigneePeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["assigneePeerId"]');
-  } else if (payload.type === 'work.release') {
-    if (
-      payload.releaseAuthority === 'owner' &&
-      payload.ownerPeerId !== sender.peerId
-    ) {
-      fail('invalid_payload', '$["payload"]["ownerPeerId"]');
-    }
-    if (
-      payload.releaseAuthority === 'assignee' &&
-      payload.assigneePeerId !== sender.peerId
-    ) {
-      fail('invalid_payload', '$["payload"]["assigneePeerId"]');
-    }
-  } else if (
-    payload.type === 'work.cancel' &&
-    payload.ownerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["ownerPeerId"]');
-  } else if (
-    payload.type === 'lease.takeover_proposal' &&
-    payload.proposerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["proposerPeerId"]');
-  } else if (
-    payload.type === 'lease.vote' &&
-    payload.witnessPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["witnessPeerId"]');
-  } else if (
-    payload.type === 'lease.certificate' &&
-    payload.certificateAssemblerPeerId !== sender.peerId
-  ) {
-    fail('invalid_payload', '$["payload"]["certificateAssemblerPeerId"]');
-  }
-
-  if (
-    type === 'peer.hello' ||
-    type === 'peer.card' ||
-    type === 'peer.goodbye'
-  ) {
-    if (audience.kind === 'mesh' && audience.topic !== 'membership') {
-      fail('invalid_audience', '$["audience"]["topic"]');
-    }
-  } else if (
-    type === 'capability.advertise' ||
-    type === 'capability.withdraw'
-  ) {
-    if (audience.kind === 'mesh' && audience.topic !== 'capability') {
-      fail('invalid_audience', '$["audience"]["topic"]');
-    }
-  } else if (
-    type === 'objective.announce' ||
-    type === 'objective.revise' ||
-    type === 'objective.cancel'
-  ) {
-    if (audience.kind === 'mesh' && audience.topic !== 'objective') {
-      fail('invalid_audience', '$["audience"]["topic"]');
-    }
-  } else if (type === 'work.offer') {
-    if (audience.kind === 'mesh' && audience.topic !== 'work') {
-      fail('invalid_audience', '$["audience"]["topic"]');
-    }
-  } else if (type === 'work.bid') {
-    if (audience.kind !== 'peer') {
-      fail('invalid_audience', '$["audience"]');
-    }
-    if (audience.peerId !== (payload as WorkBidPayload).ownerPeerId) {
-      fail('invalid_audience', '$["audience"]["peerId"]');
-    }
-  } else if (
-    type === 'evidence.claim' ||
-    type === 'evidence.attest' ||
-    type === 'evidence.challenge' ||
-    type === 'evidence.retract'
-  ) {
-    if (audience.kind === 'mesh' && audience.topic !== 'evidence') {
-      fail('invalid_audience', '$["audience"]["topic"]');
-    }
-  } else if (type === 'trust.observation') {
-    if (audience.kind !== 'peer') {
-      fail('invalid_audience', '$["audience"]');
-    }
-  } else if (
-    type === 'work.award' ||
-    type === 'work.accept' ||
-    type === 'work.decline' ||
-    type === 'work.progress' ||
-    type === 'work.checkpoint' ||
-    type === 'work.result' ||
-    type === 'work.release' ||
-    type === 'work.cancel' ||
-    type === 'lease.renew' ||
-    type === 'lease.takeover_proposal' ||
-    type === 'lease.vote' ||
-    type === 'lease.certificate'
-  ) {
-    if (audience.kind !== 'peer') {
-      fail('invalid_audience', '$["audience"]');
-    }
-    if (
-      type === 'work.decline' &&
-      audience.peerId !== (payload as WorkDeclinePayload).ownerPeerId
-    ) {
-      fail('invalid_audience', '$["audience"]["peerId"]');
-    }
-  } else if (audience.kind !== 'peer') {
-    fail('invalid_audience', '$["audience"]');
-  }
-  if (
-    type !== 'peer.hello' &&
-    type.startsWith('peer.') &&
-    objectiveId !== undefined
-  ) {
-    fail('invalid_payload', '$["objectiveId"]');
-  }
-  if (
-    type === 'peer.ping_ack' ||
-    type === 'peer.goodbye' ||
-    type === 'capability.withdraw' ||
-    type === 'objective.cancel'
-  ) {
-    if (causationId === undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-  } else if (type === 'peer.card' || type === 'capability.advertise') {
-    const revision =
-      payload.type === 'peer.card'
-        ? payload.cardRevision
-        : (payload as CapabilityAdvertisePayload).capabilityRevision;
-    if (revision === 1 && causationId !== undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-    if (revision > 1 && causationId === undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-  } else if (type === 'objective.announce') {
-    if (causationId !== undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-  } else if (type === 'objective.revise' && causationId === undefined) {
-    fail('invalid_payload', '$["causationId"]');
-  } else if (type === 'work.offer') {
-    const offer = payload as WorkOfferPayload;
-    if (offer.offerAttempt === 1 && causationId !== undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-    if (offer.offerAttempt > 1 && causationId === undefined) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-  } else if (
-    (type === 'work.bid' ||
-      type === 'work.award' ||
-      type === 'work.accept' ||
-      type === 'work.decline' ||
-      type === 'work.progress' ||
-      type === 'work.checkpoint' ||
-      type === 'work.result' ||
-      type === 'work.release' ||
-      type === 'work.cancel' ||
-      type === 'lease.renew' ||
-      type === 'lease.takeover_proposal' ||
-      type === 'lease.vote' ||
-      type === 'lease.certificate') &&
-    causationId === undefined
-  ) {
-    fail('invalid_payload', '$["causationId"]');
-  }
-
-  if (
-    type === 'evidence.claim' ||
-    type === 'evidence.attest' ||
-    type === 'evidence.challenge' ||
-    type === 'evidence.retract'
-  ) {
-    const evidencePayload = payload as
-      | EvidenceClaimPayload
-      | EvidenceAttestationPayload
-      | EvidenceChallengePayload
-      | EvidenceRetractionPayload;
-    if (evidencePayload.scope.kind === 'mesh') {
-      if (objectiveId !== undefined) {
-        fail('invalid_payload', '$["objectiveId"]');
-      }
-    } else if (objectiveId === undefined) {
-      fail('invalid_payload', '$["objectiveId"]');
-    }
-
-    const references =
-      evidencePayload.type === 'evidence.claim' ||
-      evidencePayload.type === 'evidence.attest' ||
-      evidencePayload.type === 'evidence.challenge'
-        ? evidencePayload.basisReferences
-        : [];
-    if (
-      (evidencePayload.scope.kind === 'work' ||
-        references.some((reference) => reference.kind === 'mesh_record')) &&
-      causationId === undefined
-    ) {
-      fail('invalid_payload', '$["causationId"]');
-    }
-  }
-
-  if (
-    type === 'objective.announce' ||
-    type === 'objective.revise' ||
-    type === 'objective.cancel' ||
-    type === 'work.offer' ||
-    type === 'work.bid' ||
-    type === 'work.award' ||
-    type === 'work.accept' ||
-    type === 'work.decline' ||
-    type === 'work.progress' ||
-    type === 'work.checkpoint' ||
-    type === 'work.result' ||
-    type === 'work.release' ||
-    type === 'work.cancel' ||
-    type === 'lease.renew' ||
-    type === 'lease.takeover_proposal' ||
-    type === 'lease.vote' ||
-    type === 'lease.certificate'
-  ) {
-    if (
-      objectiveId === undefined ||
-      objectiveId !==
-        (
-          payload as
-            | ObjectiveAnnouncePayload
-            | ObjectiveRevisePayload
-            | ObjectiveCancelPayload
-            | WorkOfferPayload
-            | WorkBidPayload
-            | WorkAwardPayload
-            | WorkAcceptPayload
-            | WorkDeclinePayload
-            | WorkProgressPayload
-            | WorkCheckpointPayload
-            | WorkResultPayload
-            | WorkReleasePayload
-            | WorkCancelPayload
-            | LeaseRenewPayload
-            | LeaseTakeoverProposalPayload
-            | LeaseVotePayload
-            | LeaseCertificatePayload
-        ).objectiveId
-    ) {
-      fail('invalid_payload', '$["objectiveId"]');
-    }
-  }
-
-  if (payload.type === 'work.offer') {
-    validateWorkOfferTimes(payload, sentAt, expiresAt);
-  } else if (payload.type === 'work.bid') {
-    validateWorkBidTimes(payload, sentAt, expiresAt);
-  } else if (payload.type === 'work.award') {
-    validateWorkAwardTimes(payload, sentAt, expiresAt);
-  } else if (
-    payload.type === 'work.accept' ||
-    payload.type === 'work.decline'
-  ) {
-    validateWorkAssignmentResponseTimes(payload, sentAt, expiresAt);
-  } else if (
-    payload.type === 'work.progress' ||
-    payload.type === 'work.checkpoint' ||
-    payload.type === 'work.result' ||
-    payload.type === 'lease.renew'
-  ) {
-    validateWorkExecutionTimes(payload, sentAt, expiresAt);
-  } else if (
-    payload.type === 'work.release' &&
-    payload.releaseAuthority === 'assignee'
-  ) {
-    validateWorkExecutionTimes(payload, sentAt, expiresAt);
-  }
-}
-
 /**
  * The shared Trust normalizer owns every content-bound Evidence digest. Mesh
  * only supplies the signed envelope material, then compares the projected ID
@@ -4145,172 +3804,6 @@ function validateEvidenceTrustBinding(
   } catch (error) {
     if (error instanceof ValidationFailure) throw error;
     fail('invalid_payload', '$["payload"]');
-  }
-}
-
-function validateWorkOfferTimes(
-  payload: WorkOfferPayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  const bidDeadline = parseRfc3339(
-    payload.bidDeadline,
-    '$["payload"]["bidDeadline"]'
-  );
-  const workDeadline = parseRfc3339(
-    payload.workDeadline,
-    '$["payload"]["workDeadline"]'
-  );
-  if (bidDeadline <= sentAt) {
-    fail('invalid_payload', '$["payload"]["bidDeadline"]');
-  }
-  if (workDeadline <= bidDeadline) {
-    fail('invalid_payload', '$["payload"]["workDeadline"]');
-  }
-  if (bidDeadline - sentAt > BigInt(maximumWorkBidWindowMs) * 1_000_000n) {
-    fail('invalid_payload', '$["payload"]["bidDeadline"]');
-  }
-  if (workDeadline - sentAt > BigInt(maximumWorkDeadlineMs) * 1_000_000n) {
-    fail('invalid_payload', '$["payload"]["workDeadline"]');
-  }
-  if (expiresAt > bidDeadline) {
-    fail('invalid_lifetime', '$["expiresAt"]');
-  }
-}
-
-function validateWorkBidTimes(
-  payload: WorkBidPayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  const bidExpiresAt = parseRfc3339(
-    payload.bidExpiresAt,
-    '$["payload"]["bidExpiresAt"]'
-  );
-  const bidDeadline = parseRfc3339(
-    payload.bidDeadline,
-    '$["payload"]["bidDeadline"]'
-  );
-  const expectedCompletionAt = parseRfc3339(
-    payload.expectedCompletionAt,
-    '$["payload"]["expectedCompletionAt"]'
-  );
-  const workDeadline = parseRfc3339(
-    payload.workDeadline,
-    '$["payload"]["workDeadline"]'
-  );
-  if (bidExpiresAt <= sentAt) {
-    fail('invalid_payload', '$["payload"]["bidExpiresAt"]');
-  }
-  if (bidExpiresAt > bidDeadline) {
-    fail('invalid_payload', '$["payload"]["bidExpiresAt"]');
-  }
-  if (bidDeadline >= expectedCompletionAt) {
-    fail('invalid_payload', '$["payload"]["expectedCompletionAt"]');
-  }
-  if (expectedCompletionAt > workDeadline) {
-    fail('invalid_payload', '$["payload"]["expectedCompletionAt"]');
-  }
-  if (bidDeadline - sentAt > BigInt(maximumWorkBidWindowMs) * 1_000_000n) {
-    fail('invalid_payload', '$["payload"]["bidDeadline"]');
-  }
-  if (workDeadline - sentAt > BigInt(maximumWorkDeadlineMs) * 1_000_000n) {
-    fail('invalid_payload', '$["payload"]["workDeadline"]');
-  }
-  if (expiresAt > bidExpiresAt) {
-    fail('invalid_lifetime', '$["expiresAt"]');
-  }
-}
-
-function validateWorkAwardTimes(
-  payload: WorkAwardPayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  const leaseStartsAt = parseRfc3339(
-    payload.leaseStartsAt,
-    '$["payload"]["leaseStartsAt"]'
-  );
-  const acceptanceDeadline = parseRfc3339(
-    payload.acceptanceDeadline,
-    '$["payload"]["acceptanceDeadline"]'
-  );
-  const leaseExpiresAt = parseRfc3339(
-    payload.leaseExpiresAt,
-    '$["payload"]["leaseExpiresAt"]'
-  );
-  const workDeadline = parseRfc3339(
-    payload.workDeadline,
-    '$["payload"]["workDeadline"]'
-  );
-  if (leaseStartsAt < sentAt) {
-    fail('invalid_payload', '$["payload"]["leaseStartsAt"]');
-  }
-  if (acceptanceDeadline <= leaseStartsAt) {
-    fail('invalid_payload', '$["payload"]["acceptanceDeadline"]');
-  }
-  if (leaseExpiresAt < acceptanceDeadline) {
-    fail('invalid_payload', '$["payload"]["leaseExpiresAt"]');
-  }
-  if (workDeadline < leaseExpiresAt) {
-    fail('invalid_payload', '$["payload"]["workDeadline"]');
-  }
-  if (
-    acceptanceDeadline - sentAt >
-    BigInt(maximumAcceptanceWindowMs) * 1_000_000n
-  ) {
-    fail('invalid_payload', '$["payload"]["acceptanceDeadline"]');
-  }
-  if (
-    leaseExpiresAt - leaseStartsAt >
-    BigInt(maximumLeaseDurationMs) * 1_000_000n
-  ) {
-    fail('invalid_payload', '$["payload"]["leaseExpiresAt"]');
-  }
-  if (workDeadline - sentAt > BigInt(maximumWorkDeadlineMs) * 1_000_000n) {
-    fail('invalid_payload', '$["payload"]["workDeadline"]');
-  }
-  if (expiresAt > acceptanceDeadline) {
-    fail('invalid_lifetime', '$["expiresAt"]');
-  }
-}
-
-function validateWorkAssignmentResponseTimes(
-  payload: WorkAcceptPayload | WorkDeclinePayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  const acceptanceDeadline = parseRfc3339(
-    payload.acceptanceDeadline,
-    '$["payload"]["acceptanceDeadline"]'
-  );
-  if (sentAt >= acceptanceDeadline) {
-    fail('invalid_payload', '$["payload"]["acceptanceDeadline"]');
-  }
-  if (expiresAt > acceptanceDeadline) {
-    fail('invalid_lifetime', '$["expiresAt"]');
-  }
-}
-
-function validateWorkExecutionTimes(
-  payload:
-    | WorkProgressPayload
-    | WorkCheckpointPayload
-    | WorkResultPayload
-    | WorkReleasePayload
-    | LeaseRenewPayload,
-  sentAt: bigint,
-  expiresAt: bigint
-): void {
-  const leaseExpiresAt = parseRfc3339(
-    payload.leaseExpiresAt,
-    '$["payload"]["leaseExpiresAt"]'
-  );
-  if (sentAt >= leaseExpiresAt) {
-    fail('invalid_payload', '$["payload"]["leaseExpiresAt"]');
-  }
-  if (expiresAt > leaseExpiresAt) {
-    fail('invalid_lifetime', '$["expiresAt"]');
   }
 }
 
@@ -4731,65 +4224,6 @@ function assertRecord(
   return input as Record<string, unknown>;
 }
 
-function parseRfc3339(input: string, path: string): bigint {
-  const match = rfc3339Pattern.exec(input);
-  if (!match) return fail('invalid_timestamp', path);
-  const [
-    ,
-    yearText,
-    monthText,
-    dayText,
-    hourText,
-    minuteText,
-    secondText,
-    fractionText = '',
-    zone,
-    offsetSign,
-    offsetHourText,
-    offsetMinuteText,
-  ] = match;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  if (
-    year < 1970 ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > daysInMonth(year, month) ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  ) {
-    return fail('invalid_timestamp', path);
-  }
-  let offsetMinutes = 0;
-  if (zone !== 'Z') {
-    const offsetHours = Number(offsetHourText);
-    const offsetMinute = Number(offsetMinuteText);
-    if (offsetHours > 23 || offsetMinute > 59) {
-      return fail('invalid_timestamp', path);
-    }
-    offsetMinutes =
-      (offsetHours * 60 + offsetMinute) * (offsetSign === '+' ? 1 : -1);
-  }
-  const milliseconds =
-    Date.UTC(year, month - 1, day, hour, minute, second) -
-    offsetMinutes * 60_000;
-  const fractionNanoseconds = BigInt(fractionText.padEnd(9, '0'));
-  return BigInt(milliseconds) * 1_000_000n + fractionNanoseconds;
-}
-
-function daysInMonth(year: number, month: number): number {
-  if (month === 2) {
-    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
-  }
-  return [4, 6, 9, 11].includes(month) ? 30 : 31;
-}
-
 function isCanonicalBase64Url(value: string, expectedBytes: number): boolean {
   const expectedCharacters = Math.ceil((expectedBytes * 8) / 6);
   if (value.length !== expectedCharacters || !base64UrlPattern.test(value)) {
@@ -4970,10 +4404,6 @@ function validationFailure<T>(error: unknown): MeshProtocolResult<T> {
     return failure(error.code, error.path);
   }
   return failure('invalid_json_value', '$');
-}
-
-function fail(code: MeshProtocolErrorCode, path: string): never {
-  throw new ValidationFailure(code, path);
 }
 
 function boundIssuePath(path: string): string {

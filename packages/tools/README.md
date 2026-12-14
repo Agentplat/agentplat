@@ -2,18 +2,14 @@
 
 Tool contracts for governed agent execution.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/tools@next
+npm install --save-exact @agentplat/tools@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 This package defines tool schemas, credential requirements, invocation context, tool results, handlers and registries. It helps teams expose services to agents without losing policy, identity or audit boundaries.
 
@@ -64,3 +60,13 @@ supplies AWS session factories and authorizes the destination or exact script.
 The Browser renders a granted page offline. Code Interpreter receives only the
 approved script and returns bounded text output. Each managed session is stopped
 after use. See the [AgentCore example](../../examples/agentcore-personal-tools/).
+
+
+## Invocation cancellation
+
+Tool invocation contexts can carry a cooperative `signal` and an absolute
+`deadlineAtMs` in Unix milliseconds. The runtime carries these controls into
+tools obtained from its execution context. Scoped source reads and AgentCore
+code execution honor the earlier of their own timeout and the supplied deadline.
+A cancelled operation with an unknown external outcome can report
+`effectStatus: "indeterminate"` for reconciliation by the execution owner.

@@ -2,18 +2,14 @@
 
 Provider-neutral agent runtime contracts and a small executable runtime.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/runtime@next
+npm install --save-exact @agentplat/runtime@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 `DefaultAgentRuntime` registers provider adapters by platform, dispatches runs and streams provider events. Model-provider adapters are separate packages so applications can choose their own providers and credential strategy.
 
@@ -22,6 +18,20 @@ agent generation. It is appropriate for simple chat and generation. Providers
 such as `@agentplat/provider-openai` remain available when an application needs
 an SDK-managed agent loop and the provider-specific capabilities implemented by
 that adapter.
+
+Use `messageMapper: mapChatMessages` when runtime input contains portable chat
+items. It preserves text and image parts, names and tool response IDs. The
+provider checks the adapter's vision and tools capabilities before dispatch.
+
+Set `strictGenerationOptions: true` to require the adapter to list every
+configured `ModelGenerationOptions` key in `capabilities.generationOptions`.
+Malformed values and undeclared options raise errors before model I/O. In
+permissive mode, valid portable options are forwarded without checking the
+declaration. Endpoint-specific limits still apply.
+
+`DefaultAgentRuntime.registerProviderStrict` rejects duplicate normalized
+platform names. Use `replaceProvider` to update an existing registration.
+`registerProvider` continues to add or replace a registration.
 
 `AgentStreamEvent` is a discriminated union. Completed events expose normalized
 `usage`, `model`, `finishReason` and `latencyMs` when the provider reports them,

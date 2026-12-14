@@ -2,18 +2,14 @@
 
 Agent Room approval gates for Governed Durable Workflows V1.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/workflows-rooms@next
+npm install --save-exact @agentplat/workflows-rooms@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The gate provider creates deterministic, version-bound Room approvals and maps
 only persisted Room dispositions to generic workflow gate outcomes. Human
@@ -36,7 +32,7 @@ At expiry the provider attempts the Room `requested → expired` transition. A
 provider failure or unresolved approval still takes the workflow's `expired`
 branch; expiry never approves.
 
-## Attention wakeup mapping (source preview)
+## Attention wakeup mapping (opt-in)
 
 `attentionWakeupToProcessSignalV1(wakeup, runId)` maps a bounded Room attention
 wakeup to the existing workflow signal contract with stable identity. It neither
@@ -44,7 +40,7 @@ persists the signal nor advances a runner; routing, capacity, current authority
 and execution gates remain the workflow owner's responsibility.
 See [signals](../../docs/agent-governance/signals.md).
 
-## Agent governance and existing Action Gateway (source preview)
+## Agent governance and existing Action Gateway (opt-in)
 
 `agentGovernanceActionTargetDigestV1` binds the assessment target before grant issuance.
 `createAgentGovernanceActionGatewayV1` narrows the existing gateway with current
@@ -54,7 +50,7 @@ creates a grant nor upgrades an old approval. See [execution](../../docs/agent-g
 
 See [governed continuity](../../docs/agent-governance/continuity.md) for objective 8: ancestry budgets, mixed-mode Handoffs, model replacement and qualified evolution receipts.
 
-## Room Planner source preview
+## Room Planner (opt-in)
 
 `RoomPlannerWorkflowCalls` wraps reserved Planner operations in the existing V1 runner,
 with persisted result receipts, lease checks and cooperative cancellation. Ambiguous calls

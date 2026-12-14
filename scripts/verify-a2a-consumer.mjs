@@ -47,7 +47,7 @@ try {
   const dependencies = {};
   for (const name of [...required].sort()) {
     const record = byName.get(name);
-    execFileSync("pnpm", ["pack", "--pack-destination", tarballs], {
+    execFileSync("corepack", ["pnpm", "pack", "--pack-destination", tarballs], {
       cwd: path.join(root, record.directory),
       stdio: "pipe",
     });
@@ -85,7 +85,7 @@ try {
       "--no-fund",
       "--package-lock=false",
     ],
-    { cwd: consumer, stdio: "pipe" },
+    { cwd: consumer, stdio: "inherit" },
   );
   await writeFile(
     path.join(consumer, "consumer.mts"),
@@ -112,9 +112,10 @@ console.log('A2A packed consumer passed',typeof A2AClient,typeof A2AServer,typeo
       "ES2022",
       "--strict",
       "--skipLibCheck",
+      "false",
       "consumer.mts",
     ],
-    { cwd: consumer, stdio: "pipe" },
+    { cwd: consumer, stdio: "inherit" },
   );
   process.stdout.write(
     execFileSync(process.execPath, ["consumer.mjs"], {
@@ -123,12 +124,16 @@ console.log('A2A packed consumer passed',typeof A2AClient,typeof A2AServer,typeo
     }),
   );
   for (const name of ["a2a", "agent-registry", "agent-registry-postgres"]) {
-    const files = await readdir(path.join(root, "packages", name, "dist"));
+    const dist = path.join(
+      consumer,
+      "node_modules",
+      "@agentplat",
+      name,
+      "dist",
+    );
+    const files = await readdir(dist);
     for (const file of files.filter((f) => f.endsWith(".d.ts"))) {
-      const text = await readFile(
-        path.join(root, "packages", name, "dist", file),
-        "utf8",
-      );
+      const text = await readFile(path.join(dist, file), "utf8");
       if (
         ["index.d.ts", "client.d.ts", "server.d.ts", "contracts.d.ts"].includes(
           file,

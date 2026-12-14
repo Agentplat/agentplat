@@ -19,6 +19,9 @@ rerun or freshly attest their results. See each entry before comparing numbers.
 
 ## Related evidence and planned studies
 
+- [Agent Room quality regression replay](room-quality-regression/README.md)
+  covers authority, evidence, context, provider eligibility and tool outcomes
+  with local synthetic cases and per-scenario comparison.
 - [Agent Room proposal review with Jev](jev-artifact-review/README.md):
   runner supports deterministic rules, Jev and a structured-output LLM;
   held-out, human-adjudicated data and explicit spend caps remain prerequisites.

@@ -5,8 +5,6 @@ import {
   selectPlanningOfferRecipientsV1,
   PLANNING_WORK_EXTENSION_KEY_V1,
   validatePlanningWorkExtensionV1,
-  type PlanningAdaptiveRoleResultV1,
-  type PlanningFragmentRepositoryRecordV1,
   type PlanningLocalWorkProjectionV1,
   type PlanningWorkExtensionV1,
 } from "@agentplat/collective-planning/mesh";
@@ -31,13 +29,10 @@ import {
   selectMeshAllocationBid,
   type MeshAllocationPayload,
   type MeshAllocationInboundRuntimeState,
-  type MeshAssignmentFenceHeadProjection,
   type MeshExecutionHeadProjection,
   type MeshLeaseHeadProjection,
-  type MeshObjectiveProjection,
   type MeshReceivedOfferProjection,
   type MeshWorkObjectivePolicySnapshot,
-  type MeshWorkItemProjection,
 } from "@agentplat/mesh/coordination";
 import { validateDelegationMandateV1 } from "@agentplat/collective-control";
 import type { MeshWorkContractSourceV1 } from "@agentplat/collective-control/mesh";
@@ -104,6 +99,17 @@ import {
   type CollectivePeerNodeStoredStateV1,
   type CollectivePeerNodeSynchronizationOperationV1,
 } from "./node-contracts.js";
+import {
+  normalizeActionResolution,
+  normalizeAssignmentConfirmation,
+  releaseForStep,
+  remoteWorkItem,
+  sameContinuityHead,
+  sameExecutionAssignment,
+  selectExecutionAssignmentEvidence,
+  withheldExecution,
+  type DerivedExecutionAssignmentV1,
+} from "./node-execution.js";
 import { CollectivePeerRuntimeErrorV1 } from "./peer-errors.js";
 import {
   createCollectivePeerNodeSnapshotV1,
@@ -1279,64 +1285,16 @@ export class CollectivePeerNodeRuntimeV1 implements CollectivePeerNodeRuntimePor
     workItemId: string,
     logicalTimeMs: number,
   ): Promise<DerivedExecutionAssignmentV1 | null> {
-    const mesh = current.runtime.mesh;
-    const execution = Object.values(mesh.allocation.executionHeads).find(
-      (candidate) =>
-        candidate.workItemId === workItemId &&
-        candidate.assigneePeerId === this.#scope.peerId &&
-        candidate.phase === "active" &&
-        candidate.leaseExpiresAtLogical > logicalTimeMs &&
-        candidate.workDeadlineAt > logicalTimeMs,
+    const evidence = selectExecutionAssignmentEvidence(
+      current,
+      this.#scope.peerId,
+      workItemId,
+      logicalTimeMs,
     );
-    if (!execution) return null;
-    const fenceHead = Object.values(mesh.allocation.assignmentFenceHeads).find(
-      (candidate) =>
-        candidate.workItemId === execution.workItemId &&
-        candidate.workItemRevision === execution.workItemRevision &&
-        candidate.ownerPeerId === execution.ownerPeerId &&
-        candidate.ownerEpoch === execution.ownerEpoch &&
-        candidate.assignmentEpoch === execution.assignmentEpoch &&
-        candidate.assignmentAuthorityId === execution.assignmentAuthorityId &&
-        candidate.fencingToken === execution.fencingToken &&
-        candidate.assigneePeerId === this.#scope.peerId &&
-        candidate.phase === "active",
-    );
-    if (!fenceHead) return null;
-    const award = mesh.allocation.receivedAwards[execution.awardId];
-    const response =
-      mesh.allocation.localAssignmentResponses[execution.awardId];
-    const offer = award
-      ? mesh.allocation.receivedOffers[award.offerId]
-      : undefined;
-    if (
-      !award ||
-      award.status !== "accepted" ||
-      !response ||
-      response.kind !== "work.accept" ||
-      response.responseId !== execution.acceptanceId ||
-      !offer
-    )
-      return null;
-    const objective = historicalObjectiveProjection(
-      mesh,
-      execution.objectiveId,
-      execution.objectiveRevision,
-    );
-    if (!objective || objective.expiresAt <= logicalTimeMs) return null;
-    const planning = current.runtime.planning;
-    const mapping = planning.planView.workMappings.find(
-      (candidate) =>
-        candidate.workItemId === workItemId &&
-        candidate.workItemRevision === execution.workItemRevision,
-    );
-    const fragment = mapping
-      ? planning.planView.fragments.find(
-          (candidate) =>
-            candidate.fragmentDigest === mapping.fragmentDigest &&
-            candidate.status === "offered",
-        )
-      : undefined;
-    if (!mapping || !fragment) return null;
+    if (!evidence) return null;
+    const { execution, fenceHead, response, offer, objective, mapping, fragment } =
+      evidence;
+    const { mesh, planning } = current.runtime;
     const inputReference = offer.envelope.payload.inputReference;
     if (typeof inputReference !== "string")
       throw new CollectivePeerRuntimeErrorV1(
@@ -1664,38 +1622,14 @@ export class CollectivePeerNodeRuntimeV1 implements CollectivePeerNodeRuntimePor
       recoveryWitnessThreshold: policy.recoveryWitnessThreshold,
       logicalTimeMs,
     });
-    if (!value || typeof value !== "object") return null;
-    const witnessPeerIds = value.confirmedWitnessPeerIds;
-    if (
-      value.schemaVersion !== 1 ||
-      !IDENTIFIER.test(value.confirmationId) ||
-      value.ownerPeerId !== assignment.execution.ownerPeerId ||
-      value.acceptanceId !== assignment.execution.acceptanceId ||
-      value.assignmentAuthorityId !==
-        assignment.execution.assignmentAuthorityId ||
-      value.assignmentEpoch !== assignment.execution.assignmentEpoch ||
-      value.fencingToken !== assignment.execution.fencingToken ||
-      value.leaseRenewalId !== (lease.latestLeaseRenewalId ?? null) ||
-      value.confirmedLeaseExpiresAt !== lease.currentLeaseExpiresAt ||
-      !Array.isArray(witnessPeerIds) ||
-      new Set(witnessPeerIds).size !== witnessPeerIds.length ||
-      witnessPeerIds.length < policy.recoveryWitnessThreshold ||
-      witnessPeerIds.some(
-        (peerId) =>
-          typeof peerId !== "string" ||
-          !eligibleWitnessPeerIds.includes(peerId),
-      ) ||
-      !Number.isSafeInteger(value.confirmedAtLogicalMs) ||
-      !response ||
-      response.kind !== "work.accept" ||
-      value.confirmedAtLogicalMs < response.preparedAt ||
-      value.confirmedAtLogicalMs > logicalTimeMs ||
-      logicalTimeMs >= lease.currentLeaseExpiresAtLogical
-    )
-      return null;
-    return Object.freeze({
-      ...value,
-      confirmedWitnessPeerIds: Object.freeze([...witnessPeerIds].sort()),
+    return normalizeAssignmentConfirmation({
+      value,
+      execution: assignment.execution,
+      lease,
+      response,
+      eligibleWitnessPeerIds,
+      recoveryWitnessThreshold: policy.recoveryWitnessThreshold,
+      logicalTimeMs,
     });
   }
 
@@ -5078,99 +5012,6 @@ export class CollectivePeerNodeRuntimeV1 implements CollectivePeerNodeRuntimePor
   }
 }
 
-interface DerivedExecutionAssignmentV1 {
-  readonly source: MeshWorkContractSourceV1;
-  readonly adaptiveRole: PlanningAdaptiveRoleResultV1;
-  readonly agent: CollectivePeerNodeAgentRegistrationV1;
-  readonly execution: MeshExecutionHeadProjection;
-  readonly fenceHead: MeshAssignmentFenceHeadProjection;
-  readonly offer: MeshReceivedOfferProjection;
-  readonly fragment: PlanFragmentV1;
-  readonly mapping: PlanningReducerStateV1["planView"]["workMappings"][number];
-  readonly repositoryRecord: PlanningFragmentRepositoryRecordV1;
-  readonly extension: PlanningWorkExtensionV1;
-}
-
-function sameExecutionAssignment(
-  left: DerivedExecutionAssignmentV1,
-  right: DerivedExecutionAssignmentV1,
-): boolean {
-  return (
-    left.execution.executionScopeKey === right.execution.executionScopeKey &&
-    left.execution.assignmentAuthorityId ===
-      right.execution.assignmentAuthorityId &&
-    left.execution.assignmentEpoch === right.execution.assignmentEpoch &&
-    left.execution.fencingToken === right.execution.fencingToken &&
-    left.execution.assigneePeerId === right.execution.assigneePeerId &&
-    left.fragment.fragmentDigest === right.fragment.fragmentDigest &&
-    left.agent.binding.agentId === right.agent.binding.agentId
-  );
-}
-
-function remoteWorkItem(
-  objective: MeshObjectiveProjection,
-  offer: MeshReceivedOfferProjection,
-  execution: MeshExecutionHeadProjection,
-): MeshWorkItemProjection {
-  const payload = offer.envelope.payload;
-  if (
-    payload.objectiveId !== objective.objectiveId ||
-    payload.objectiveDocumentId !== objective.objectiveDocumentId ||
-    payload.objectiveRevision !== objective.objectiveRevision ||
-    payload.workItemId !== execution.workItemId ||
-    payload.workItemRevision !== execution.workItemRevision ||
-    payload.ownerPeerId !== execution.ownerPeerId ||
-    payload.ownerEpoch !== execution.ownerEpoch
-  )
-    throw new CollectivePeerRuntimeErrorV1(
-      "STATE_CONFLICT",
-      "received Work evidence does not match the active assignment",
-    );
-  return Object.freeze({
-    objectiveId: payload.objectiveId,
-    objectiveDocumentId: payload.objectiveDocumentId,
-    objectiveRevision: payload.objectiveRevision,
-    objectivePolicy: Object.freeze({
-      objectiveId: objective.objectiveId,
-      objectiveDocumentId: objective.objectiveDocumentId,
-      objectiveRevision: objective.objectiveRevision,
-      acceptedMessageId: objective.acceptedMessageId,
-      acceptedAt: objective.acceptedAt,
-      expiresAt: objective.expiresAt,
-      permittedCapabilityKeys: Object.freeze([
-        ...objective.permittedCapabilityKeys,
-      ]),
-      maximumBudgetUnits: objective.maximumBudgetUnits,
-      acceptanceWindowMs: objective.acceptanceWindowMs,
-      maximumLeaseDurationMs: objective.maximumLeaseDurationMs,
-      recoveryGraceMs: objective.recoveryGraceMs,
-      maximumLeaseRenewals: objective.maximumLeaseRenewals,
-      recoveryWitnessPeerIds: Object.freeze([
-        ...objective.recoveryWitnessPeerIds,
-      ]),
-      recoveryWitnessThreshold: objective.recoveryWitnessThreshold,
-      validUntil: objective.validUntil,
-    }),
-    workItemId: payload.workItemId,
-    workItemRevision: payload.workItemRevision,
-    ownerPeerId: payload.ownerPeerId,
-    ownerEpoch: 1,
-    requiredCapabilityKeys: Object.freeze([...payload.requiredCapabilityKeys]),
-    matchingAttributes: Object.freeze({ ...payload.matchingAttributes }),
-    completionCriteria: Object.freeze([...payload.completionCriteria]),
-    ...(payload.inputReference === undefined
-      ? {}
-      : { inputReference: payload.inputReference }),
-    budgetReservationUnits: payload.budgetReservationUnits,
-    workDeadline: payload.workDeadline,
-    workDeadlineAt: offer.workDeadlineAt,
-    offerAttempt: payload.offerAttempt,
-    status: "ready",
-    createdAt: offer.receivedAt,
-    updatedAt: offer.receivedAt,
-  });
-}
-
 function executionAuthority(execution: MeshExecutionHeadProjection) {
   return Object.freeze({
     objectiveId: execution.objectiveId,
@@ -5188,77 +5029,6 @@ function executionAuthority(execution: MeshExecutionHeadProjection) {
     fencingToken: execution.fencingToken,
     leaseExpiresAt: execution.leaseExpiresAt,
   });
-}
-
-function releaseForStep(
-  state: CollectivePeerNodeStoredStateV1,
-  workItemId: string,
-  stepId: string,
-): CollectivePeerNodeExecutionReleaseV1 | undefined {
-  const currentFence = Object.values(
-    state.runtime.mesh.allocation.assignmentFenceHeads,
-  )
-    .filter((candidate) => candidate.workItemId === workItemId)
-    .sort((left, right) => right.assignmentEpoch - left.assignmentEpoch)[0];
-  if (!currentFence) return undefined;
-  return state.releases.find(
-    (release) =>
-      release.workItemId === workItemId &&
-      release.stepId === stepId &&
-      release.assignmentEpoch === currentFence.assignmentEpoch &&
-      release.assignmentAuthorityId === currentFence.assignmentAuthorityId &&
-      release.assignmentFencingToken === currentFence.fencingToken,
-  );
-}
-
-function withheldExecution(
-  reasonCode: string,
-  durableRevision: number,
-): CollectivePeerNodeExecuteOutcomeV1 {
-  return Object.freeze({
-    status: "withheld",
-    reasonCode: safeReasonCode(reasonCode),
-    durableRevision,
-  });
-}
-
-function normalizeActionResolution(
-  value: CollectivePeerNodeActionResolutionV1,
-  actionId: string,
-  actionDigest: string,
-  effectId: string,
-): CollectivePeerNodeActionResolutionV1 {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Object.keys(value).sort().join("\u0000") !==
-      "actionDigest\u0000actionId\u0000effectId\u0000outcomeId\u0000reasonCode\u0000status" ||
-    value.effectId !== effectId ||
-    value.actionId !== actionId ||
-    value.actionDigest !== actionDigest ||
-    !["dispatched", "failed", "indeterminate"].includes(value.status) ||
-    !IDENTIFIER.test(value.outcomeId) ||
-    (value.reasonCode !== null && !IDENTIFIER.test(value.reasonCode)) ||
-    (value.status === "dispatched" && value.reasonCode !== null) ||
-    (value.status !== "dispatched" && value.reasonCode === null)
-  )
-    throw new TypeError("action gateway returned an invalid resolution");
-  return Object.freeze({ ...value });
-}
-
-function sameContinuityHead(
-  left: MeshAuthorityCurrentBindingV1,
-  right: MeshAuthorityCurrentBindingV1,
-): boolean {
-  return (
-    left.scopeKey === right.scopeKey &&
-    left.generation === right.generation &&
-    left.headDigest === right.headDigest &&
-    left.fencingToken === right.fencingToken &&
-    left.holder.peerId === right.holder.peerId &&
-    left.holder.instanceId === right.holder.instanceId &&
-    left.holder.keyId === right.holder.keyId
-  );
 }
 
 function ownerContinuityExtension(
@@ -5437,10 +5207,6 @@ function currentLogicalTime(
     state.runtime.mesh.coordination.lastLogicalTime,
     state.runtime.planning.planView.logicalTimeHighWaterMs,
   );
-}
-
-function safeReasonCode(value: string): string {
-  return IDENTIFIER.test(value) ? value : "execution_withheld";
 }
 
 function applyPlanning(
@@ -5854,66 +5620,6 @@ function historicalObjectivePolicy(
   return mesh.objectives.objectivePolicies[
     JSON.stringify([objectiveId, objectiveRevision])
   ];
-}
-
-function historicalObjectiveProjection(
-  mesh: MeshAllocationInboundRuntimeState,
-  objectiveId: string,
-  objectiveRevision: number,
-): MeshObjectiveProjection | undefined {
-  const key = JSON.stringify([objectiveId, objectiveRevision]);
-  const current = mesh.objectives.objectives[objectiveId];
-  const policy = mesh.objectives.objectivePolicies[key];
-  const document = mesh.objectives.objectiveDocuments[key];
-  if (!current || current.status !== "active" || !policy || !document)
-    return undefined;
-  const payload = document.envelope.payload;
-  if (
-    payload.type !== "objective.announce" &&
-    payload.type !== "objective.revise"
-  )
-    return undefined;
-  return Object.freeze({
-    objectiveId: payload.objectiveId,
-    objectiveDocumentId: payload.objectiveDocumentId,
-    objectiveRevision: payload.objectiveRevision,
-    issuerPeerId: payload.issuerPeerId,
-    issuerKeyId: document.envelope.proof.keyId,
-    ...(payload.summary === undefined
-      ? { contentReference: payload.contentReference }
-      : { summary: payload.summary }),
-    successCriteria: Object.freeze([...payload.successCriteria]),
-    permittedCapabilityKeys: Object.freeze([
-      ...payload.permittedCapabilityKeys,
-    ]),
-    maximumWorkItems: payload.maximumWorkItems,
-    maximumConcurrentAssignments: payload.maximumConcurrentAssignments,
-    maximumBudgetUnits: policy.maximumBudgetUnits,
-    bidWindowMs: payload.bidWindowMs,
-    acceptanceWindowMs: policy.acceptanceWindowMs,
-    maximumLeaseDurationMs: policy.maximumLeaseDurationMs,
-    recoveryGraceMs: policy.recoveryGraceMs,
-    maximumLeaseRenewals: policy.maximumLeaseRenewals,
-    recoveryWitnessPeerIds: Object.freeze([...policy.recoveryWitnessPeerIds]),
-    recoveryWitnessThreshold: policy.recoveryWitnessThreshold,
-    ...(payload.authorizedObserverPeerIds === undefined
-      ? {}
-      : {
-          authorizedObserverPeerIds: Object.freeze([
-            ...payload.authorizedObserverPeerIds,
-          ]),
-        }),
-    validFrom: payload.validFrom,
-    validUntil: policy.validUntil,
-    validityVerifiedAt: document.validityVerifiedAt,
-    acceptedMessageId: policy.acceptedMessageId,
-    acceptedAt: policy.acceptedAt,
-    expiresAt: policy.expiresAt,
-    workItemCount: current.workItemCount,
-    reservedBudgetUnits: current.reservedBudgetUnits,
-    committedBudgetUnits: current.committedBudgetUnits,
-    status: "active" as const,
-  });
 }
 
 function recoveryParticipants(

@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_DB: adoption
           POSTGRES_USER: adoption
@@ -34,8 +34,7 @@ jobs:
           node-version: 22.22.0
       - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm run build
-      - run: corepack pnpm --dir examples/rooms-api install --frozen-lockfile --ignore-workspace
+      - run: corepack pnpm run demo:rooms:prepare
       - name: Build the locked Next.js SSE example
         run: |
           corepack pnpm --dir examples/next-multi-agent-sse install --frozen-lockfile --ignore-workspace --ignore-scripts
@@ -43,7 +42,36 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
       - run: corepack pnpm run verify:adoption-docs
-      - run: node --test tests/discoverability-measurement.test.mjs tests/adoption-provider.test.mjs tests/rooms-checkpoints.test.mjs
+      - run: node scripts/example-index.mjs --check
+      - name: Check Framework README in the workspace tarball
+        run: |
+          corepack pnpm --dir packages/framework pack --pack-destination "$RUNNER_TEMP"
+          node scripts/check-packed-readme.mjs "$RUNNER_TEMP"/agentplat-framework-*.tgz
+      - run: corepack pnpm run verify:adoption-unit
       - run: node examples/quick-run.mjs && node examples/collective-runtime.mjs
       - run: corepack pnpm run verify:adoption-integration
       - run: corepack pnpm run example:mesh-multiprocess
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}
+
+  npm-room-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: examples/npm-room-review
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 20.19.3
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Exercise both review decisions with published packages
+        run: |
+          printf 'y\n' | node review.mjs | grep 'Review recorded: approved'
+          printf '\n' | node review.mjs | grep 'Review recorded: rejected'

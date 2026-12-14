@@ -5,9 +5,9 @@ production. This is a maintainer-reported deployment statement, not a published
 customer study: package versions, workload, observation period and incident
 metrics have not yet been recorded here. It does not expand the paper's evidence.
 
-AgentPlat 1.4.0 is published on npm under `latest` across 70 packages. See the
-[verified 1.4.0 distribution record](releases/1.4.0-distribution.md). The published
-consumer checks demonstrate bounded integration, not production-scale validation.
+See [release channels](release-channels.md) for the current stable npm cohort.
+The published consumer checks demonstrate bounded integration for the
+configurations exercised in the release record.
 
 ## Supported application boundaries
 
@@ -37,8 +37,8 @@ and alert drills.
 
 ## Adopting the current release
 
-Select the exact 1.4.0 versions for the AgentPlat packages your application uses
-and retain its lockfile. Review the [Planner migration guide](releases/room-planner-1.4.0-adoption.md)
+Pin the AgentPlat packages your application uses to the same exact stable
+version and retain its lockfile. Review the [Planner migration guide](releases/room-planner-1.4.0-adoption.md)
 and [persistent-memory consumer guide](getting-started/persistent-memory-consumer.md)
 when enabling those optional profiles. Package installation does not apply schema
 migrations or enable optional capabilities. Rehearse migration, backup/restore and
@@ -47,19 +47,17 @@ authorized production rollout.
 
 ## Migration from previews
 
-The 1.0.0 candidate carries the beta.9 runtime improvements and release tooling;
-it introduces the stability policy without intentionally changing runtime APIs.
-It replaces the unpublished beta.10 candidate. The partially published beta.9
-cohort is not a coordinated upgrade target.
+The [first stable release](releases/stable1-distribution-20260922.md) carried
+the beta.9 runtime improvements and introduced the 1.x stability policy.
+Beta.9 was partially published and the beta.10 candidate was unpublished.
 
-Once publication is verified, select exact 1.0.0 versions for all @agentplat
-packages your application uses and regenerate the lockfile. Compile the
-application, run its integration tests and verify its actual adapters in staging.
+When upgrading from a preview, review the release and migration notes through
+the stable version you select. Upgrade all AgentPlat packages together and
+regenerate the lockfile. Compile the application, run its integration tests and
+verify its adapters in staging.
 Exercise restart, approval, failed external-effect and recovery paths before
 rolling out. Preserve the old lockfile and deployment artifact for rollback;
 restore data only under the adapter's documented migration/restore procedure.
 
-Publication acceptance requires the complete 65-package release, registry
-bytes/signatures/provenance/tag checks, and clean package consumers. Deployment
-acceptance additionally depends on the application's configuration and workload.
+Deployment acceptance depends on the application's configuration and workload.
 The [component matrix](component-maturity.md) records the available evidence.

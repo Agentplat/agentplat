@@ -22,9 +22,14 @@ export function priceModelUsage(
 ): number {
   const input = count(usage.inputTokens, "inputTokens");
   const output = count(usage.outputTokens, "outputTokens");
-  const cached = count(usage.cachedInputTokens ?? 0, "cachedInputTokens");
+  const cached = count(
+    usage.cachedInputTokens === undefined ? 0 : usage.cachedInputTokens,
+    "cachedInputTokens",
+  );
   const created = count(
-    usage.cacheCreationInputTokens ?? 0,
+    usage.cacheCreationInputTokens === undefined
+      ? 0
+      : usage.cacheCreationInputTokens,
     "cacheCreationInputTokens",
   );
   if (cached + created > input)

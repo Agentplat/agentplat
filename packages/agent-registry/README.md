@@ -14,10 +14,11 @@ eligibility is advisory and never admission into a Room, Mesh or mission.
 See the repository's `docs/interop/a2a-agent-registry.md` and
 `examples/a2a-registry/demo.mjs`. Run `pnpm test` in this package.
 
-## Installation (developer preview)
+## Installation
 
 ```sh
-npm install @agentplat/agent-registry@next
+npm install --save-exact @agentplat/agent-registry@latest
 ```
 
-Keep all `@agentplat/*` dependencies on the same coordinated preview version.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.

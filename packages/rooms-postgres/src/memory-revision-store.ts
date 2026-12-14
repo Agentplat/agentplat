@@ -6,7 +6,9 @@ import {
 import {
   validateMemoryRevisionV1,
   memoryRevisionFollowsV1,
-  type MemoryRevisionStoreV1,
+  memoryRevisionPageRangeV1,
+  type MemoryRevisionPageOptionsV1,
+  type PagedMemoryRevisionStoreV1,
   type MemoryRevisionV1,
 } from "@agentplat/rooms";
 import {
@@ -21,7 +23,7 @@ import {
 import type { Pool } from "pg";
 
 /** Head and immutable revision/audit event commit in one transaction. */
-export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
+export class PostgresMemoryRevisionStoreV1 implements PagedMemoryRevisionStoreV1 {
   private readonly schema: string;
   constructor(
     private readonly pool: Pool,
@@ -53,6 +55,29 @@ export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
         [t, m, r],
       )
     ).rows[0]?.record;
+  }
+  async listRevisions(
+    t: string,
+    m: string,
+    options?: MemoryRevisionPageOptionsV1,
+  ) {
+    const head = await this.head(t, m);
+    const { after, end, nextCursor } = memoryRevisionPageRangeV1(
+      head?.revision ?? 0,
+      options,
+    );
+    const records =
+      after === end
+        ? []
+        : (
+            await this.pool.query<{ record: MemoryRevisionV1 }>(
+              `SELECT record FROM ${this.schema}.memory_revisions
+         WHERE tenant_id=$1 AND memory_id=$2 AND revision>$3 AND revision<=$4
+         ORDER BY revision`,
+              [t, m, after, end],
+            )
+          ).rows.map(({ record }) => record);
+    return { records, nextCursor };
   }
   async operation(
     t: string,

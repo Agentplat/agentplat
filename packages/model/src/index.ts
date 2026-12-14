@@ -4,6 +4,7 @@ import type {
   Metadata,
   TenantContext,
 } from '@agentplat/core';
+import type { ModelGenerationOptionSupport } from './generation-options.js';
 
 /** A provider-neutral role in a model conversation. */
 export type ChatRole = 'system' | 'developer' | 'user' | 'assistant' | 'tool';
@@ -56,6 +57,9 @@ export interface ModelGenerationOptions {
   metadata?: Metadata;
 }
 
+/** An option an adapter can explicitly advertise support for. */
+export type ModelGenerationOption = keyof ModelGenerationOptions;
+
 /** A provider-neutral generation request. */
 export interface ModelRequest {
   messages: ChatMessage[];
@@ -105,6 +109,8 @@ export interface ModelAdapterCapabilities {
   tools: boolean;
   structuredOutput: boolean;
   vision: boolean;
+  /** Option support when declared by the adapter. */
+  generationOptions?: ModelGenerationOptionSupport;
 }
 
 /** Events emitted by streaming model adapters. */
@@ -137,3 +143,13 @@ export interface ModelAdapter {
 
 export { priceModelUsage, type ModelTokenPrice } from './usage-price.js';
 export { isDocumentQuestion } from './document-question.js';
+
+export {
+  validateModelGenerationOptions,
+  type ModelGenerationOptionSupport,
+} from './generation-options.js';
+export {
+  parseModelSseJson,
+  readModelSse,
+  type ModelSseFrame,
+} from './provider-sse.js';

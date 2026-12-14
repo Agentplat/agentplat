@@ -18,12 +18,13 @@ builds workspace packages before running the example.
 
 ## Connect a model explicitly
 
-For a downstream application, select the coordinated registry channel described
-in [release channels](../release-channels.md). Check its version first:
+In your application directory, install the stable framework package from npm.
+The command saves the resolved version exactly. If you add other AgentPlat
+packages, use the same exact version for each. See [release channels](../release-channels.md).
 
 ```sh
-npm view @agentplat/framework dist-tags --json
-npm install @agentplat/framework@next
+npm view @agentplat/framework@latest version
+npm install --save-exact @agentplat/framework@latest
 ```
 
 Use this server-side code with a provider key supplied by your environment:

@@ -9,18 +9,14 @@ stopped process while completed receipts remain replayable. All records are
 scoped so several tenants or meshes can share one database without sharing
 runtime state.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/collective-host-postgres@next
+npm install --save-exact @agentplat/collective-host-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 Migration 005 adds the bounded causal telemetry outbox. Migration 006 adds
 CAS-backed semantic horizon budgets and their separately persisted monotonic

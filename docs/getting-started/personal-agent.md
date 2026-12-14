@@ -1,8 +1,10 @@
 # Build a personal agent with AgentCore tools
 
-Use AgentPlat 1.10.0 to give one authenticated agent a scoped web reader and a
-script tool. The example uses fixture identities and synthetic inputs. Your
-application supplies authentication, a model, a user interface and policy.
+Give one authenticated agent a scoped web reader and a script tool. This example
+pins AgentPlat 1.10.0 to reproduce the linked integration check and uses fixture
+identities and synthetic inputs. For a new application, choose the current stable
+cohort from [release channels](../release-channels.md). Your application supplies
+authentication, a model, a user interface and policy.
 
 ## Run the published tools
 

@@ -29,7 +29,25 @@ export interface ContextBuilderOptions {
     participant: Participant,
   ): RoomContextSelection;
   maximumContextBytes?: number;
+  /** Host-selected model profile for the serialized Room context. */
+  budgetProfile?: RoomContextBudgetProfile;
 }
+
+export type RoomContextSection = 'transcript' | 'artifacts' | 'memory';
+
+export interface RoomContextBudgetProfile {
+  modelId: string;
+  maximumBytes: number;
+  maximumTokens: number;
+  /** Count tokens for this model and serialization, with any host reserves applied to the limit. */
+  countTokens(serializedContext: string, modelId: string): number;
+  /** Oldest first within each section. Defaults to transcript, artifacts, memory. */
+  dropOrder?: readonly RoomContextSection[];
+  /** Protect the task reply, or also fall back to its thread root when there is no reply. */
+  referenceMessage?: 'reply' | 'reply-or-thread-root';
+}
+
+const defaultDropOrder = ['transcript', 'artifacts', 'memory'] as const;
 
 export class BoundedContextBuilder {
   private readonly transcriptLimit: number;
@@ -38,6 +56,7 @@ export class BoundedContextBuilder {
   private readonly clock: () => Date;
   private readonly selectContext?: ContextBuilderOptions['selectContext'];
   private readonly maximumContextBytes?: number;
+  private readonly profile?: RoomContextBudgetProfile;
 
   constructor(options: ContextBuilderOptions = {}) {
     this.transcriptLimit = this.validLimit(
@@ -58,6 +77,21 @@ export class BoundedContextBuilder {
       options.maximumContextBytes === undefined
         ? undefined
         : this.validLimit(options.maximumContextBytes, 'maximumContextBytes');
+    if (options.budgetProfile) {
+      const { dropOrder = defaultDropOrder, ...profile } = options.budgetProfile;
+      this.validLimit(profile.maximumBytes, 'maximumBytes');
+      this.validLimit(profile.maximumTokens, 'maximumTokens');
+      if (
+        !profile.modelId.trim() ||
+        defaultDropOrder.some((section) => !dropOrder.includes(section)) ||
+        dropOrder.length !== defaultDropOrder.length ||
+        (profile.referenceMessage !== undefined &&
+          !['reply', 'reply-or-thread-root'].includes(profile.referenceMessage))
+      ) {
+        throw new AgentPlatError('VALIDATION_ERROR', 'Invalid context budget profile');
+      }
+      this.profile = { ...profile, dropOrder: [...dropOrder] };
+    }
   }
 
   build(
@@ -138,9 +172,13 @@ export class BoundedContextBuilder {
     const transcript = selectedMessages
       .sort(compareRoomMessages)
       .slice(this.startFor(this.transcriptLimit));
-    const anchor =
-      task.replyToMessageId &&
-      selectedMessages.find((message) => message.id === task.replyToMessageId);
+    const referenceId = task.replyToMessageId ??
+      (this.profile?.referenceMessage === 'reply-or-thread-root' ? task.threadId : undefined);
+    const anchor = referenceId &&
+      selectedMessages.find((message) => message.id === referenceId);
+    if (this.profile && referenceId && (!anchor || this.transcriptLimit === 0)) {
+      throw new AgentPlatError('VALIDATION_ERROR', 'Required reference message is unavailable in context');
+    }
     if (
       this.transcriptLimit > 0 &&
       anchor &&
@@ -150,7 +188,7 @@ export class BoundedContextBuilder {
       transcript.push(anchor);
       transcript.sort(compareRoomMessages);
     }
-    const artifacts = [...state.artifacts]
+    const eligibleArtifacts = state.artifacts
       .filter(
         (artifact) =>
           artifact.tenantId === state.room.tenantId &&
@@ -162,7 +200,8 @@ export class BoundedContextBuilder {
                 selectedMessageIds.has(id),
               ))),
       )
-      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt))
+      .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
+    const artifacts = eligibleArtifacts
       .slice(this.startFor(this.artifactLimit))
       .map(({ versions, ...artifact }) => {
         const current = versions.find(
@@ -174,7 +213,7 @@ export class BoundedContextBuilder {
           contentType: current?.contentType,
         };
       });
-    const memory = readableMemory
+    const eligibleMemory = readableMemory
       .filter(
         (entry) =>
           !threadId ||
@@ -182,8 +221,8 @@ export class BoundedContextBuilder {
           entry.provenance.threadId === threadId ||
           entry.provenance.shared === true ||
           (entry.scope === 'agent' && entry.scopeId === participant.id),
-      )
-      .slice(this.startFor(this.memoryLimit));
+      );
+    const memory = eligibleMemory.slice(this.startFor(this.memoryLimit));
 
     const context: AssembledTaskContext = {
       agentIdentity: {
@@ -210,46 +249,32 @@ export class BoundedContextBuilder {
         artifactIds: artifacts.map((artifact) => artifact.id),
         memoryIds: memory.map((entry) => entry.id),
         ...(threadId
+          ? { threadId }
+          : {}),
+        ...(threadId || this.profile
           ? {
-              threadId,
               omittedMessageCount: selectedMessages.length - transcript.length,
+            }
+          : {}),
+        ...(this.profile
+          ? {
+              omittedArtifactCount: eligibleArtifacts.length - artifacts.length,
+              omittedMemoryCount: eligibleMemory.length - memory.length,
             }
           : {}),
       },
     };
-    const budget = this.maximumContextBytes ?? (threadId ? 64_000 : undefined);
+    const budget = this.profile
+      ? Math.min(this.profile.maximumBytes, this.maximumContextBytes ?? Infinity)
+      : this.maximumContextBytes ?? (threadId ? 64_000 : undefined);
     if (budget !== undefined) {
-      const bytes = () =>
-        new TextEncoder().encode(JSON.stringify(context)).length;
-      while (bytes() > budget) {
-        const removable = context.transcript.findIndex(
-          (message) => message.id !== task.replyToMessageId,
-        );
-        if (removable >= 0) context.transcript.splice(removable, 1);
-        else if (context.artifacts.length) context.artifacts.shift();
-        else if (context.memory.length) context.memory.shift();
-        else
-          throw new AgentPlatError(
-            'VALIDATION_ERROR',
-            'Required task context exceeds the byte budget',
-          );
-        context.provenance.messageIds = context.transcript.map(
-          (message) => message.id,
-        );
-        context.provenance.artifactIds = context.artifacts.map(
-          (artifact) => artifact.id,
-        );
-        context.provenance.memoryIds = context.memory.map((entry) => entry.id);
-        if (threadId)
-          context.provenance.omittedMessageCount =
-            selectedMessages.length - context.transcript.length;
-      }
+      fitContext(context, budget, referenceId, this.profile);
     }
     return context;
   }
 
   private validLimit(value: number, name: string): number {
-    if (!Number.isInteger(value) || value < 0) {
+    if (!Number.isSafeInteger(value) || value < 0) {
       throw new AgentPlatError(
         'VALIDATION_ERROR',
         `${name} must be a non-negative integer`
@@ -261,6 +286,58 @@ export class BoundedContextBuilder {
   private startFor(limit: number): number {
     return limit === 0 ? Number.POSITIVE_INFINITY : -limit;
   }
+}
+
+function fitContext(
+  context: AssembledTaskContext,
+  budget: number,
+  referenceId: string | undefined,
+  profile?: RoomContextBudgetProfile,
+) {
+  const encoder = new TextEncoder();
+  const size = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+  let bytes = size(context);
+  const { provenance } = context;
+  const sectionKeys = {
+    transcript: ['messageIds', 'omittedMessageCount'],
+    artifacts: ['artifactIds', 'omittedArtifactCount'],
+    memory: ['memoryIds', 'omittedMemoryCount'],
+  } as const;
+  const exceeded = () => {
+    if (bytes > budget) return 'byte';
+    if (!profile) return;
+    const tokens = profile.countTokens(JSON.stringify(context), profile.modelId);
+    if (!Number.isSafeInteger(tokens) || tokens < 0)
+      throw new AgentPlatError('VALIDATION_ERROR', 'Invalid context token count');
+    if (tokens > profile.maximumTokens) return 'token';
+  };
+  let limit = exceeded();
+  for (const section of profile?.dropOrder ?? defaultDropOrder) {
+    const entries = context[section];
+    const [ids, omitted] = sectionKeys[section];
+    while (limit) {
+      const index = section === 'transcript'
+        ? entries.findIndex((entry) => entry.id !== referenceId)
+        : entries.length ? 0 : -1;
+      if (index < 0) break;
+      // JSON arrays lose one comma each when more than one element remains.
+      bytes -= size(entries[index]) + size(provenance[ids][index]) +
+        (entries.length > 1 ? 2 : 0);
+      entries.splice(index, 1);
+      provenance[ids].splice(index, 1);
+      const count = provenance[omitted];
+      if (count !== undefined) {
+        provenance[omitted] = count + 1;
+        bytes += String(count + 1).length - String(count).length;
+      }
+      limit = exceeded();
+    }
+  }
+  if (limit)
+    throw new AgentPlatError(
+      'VALIDATION_ERROR',
+      `Required task context exceeds the ${limit} budget`,
+    );
 }
 
 /** Shared legacy memory view for context assembly and tool retrieval. */

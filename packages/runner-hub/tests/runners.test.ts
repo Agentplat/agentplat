@@ -10,7 +10,7 @@ import {
   RunnerService,
   RunnerHub,
   createRunnerRoutes,
-} from "../src/index.js";
+} from "@agentplat/runner-hub";
 const database = process.env.RUNNER_TEST_DATABASE_URL;
 const suite = database ? describe : describe.skip;
 const wait = async (predicate: () => Promise<boolean>) => {
@@ -41,9 +41,11 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
     );
     sockets.push(ws);
     const tasks: any[] = [];
+    const frames: string[] = [];
     let registered = false;
     ws.on("message", (raw) => {
       const m = JSON.parse(String(raw));
+      frames.push(m.type);
       if (m.type === "registered") registered = true;
       if (m.type === "task") tasks.push(m.task);
       if (m.type === "ping") ws.send('{"type":"pong"}');
@@ -61,7 +63,7 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
       }),
     );
     await wait(async () => registered);
-    return { ws, tasks };
+    return { ws, tasks, frames };
   };
   beforeAll(async () => {
     await pool.query(`CREATE SCHEMA ${schema}`);
@@ -214,14 +216,34 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
       ...options,
       runnerId: "healthy",
     });
-    let started = false;
-    slow.registerHandler("execute", async () => {
-      started = true;
+    const deliveries: {
+      taskId: string;
+      attempt: number;
+      leaseId: string;
+      deadlineAt?: string;
+      signal: AbortSignal;
+    }[] = [];
+    const destination = new Map<string, unknown>();
+    let effects = 0;
+    const apply = (
+      payload: unknown,
+      context: (typeof deliveries)[number] & { tenantId: string },
+    ) => {
+      deliveries.push(context);
+      const key = JSON.stringify([context.tenantId, context.taskId]);
+      if (!destination.has(key)) {
+        effects++;
+        destination.set(key, payload);
+      }
+    };
+    slow.registerHandler("execute", async (payload, context) => {
+      apply(payload, context);
       return new Promise(() => {});
     });
-    healthy.registerHandler("execute", async (payload) => ({
-      received: payload,
-    }));
+    healthy.registerHandler("execute", async (payload, context) => {
+      apply(payload, context);
+      return { received: payload };
+    });
     slow.connect();
     try {
       await wait(async () =>
@@ -234,7 +256,7 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
         payload: { value: 1 },
         timeoutSeconds: 1,
       });
-      await wait(async () => started);
+      await wait(async () => deliveries.length === 1);
       await wait(
         async () => (await repo.get("a", task.id))?.status === "completed",
       );
@@ -242,6 +264,12 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
       expect(completed?.assignedRunnerId).toBe("healthy");
       expect(completed?.retries).toBe(1);
       expect(completed?.result).toEqual({ received: { value: 1 } });
+      await wait(async () => deliveries[0].signal.aborted);
+      expect(deliveries.map((d) => d.taskId)).toEqual([task.id, task.id]);
+      expect(deliveries.map((d) => d.attempt)).toEqual([1, 2]);
+      expect(deliveries[0].leaseId).not.toBe(deliveries[1].leaseId);
+      expect(deliveries.every((d) => Boolean(d.deadlineAt))).toBe(true);
+      expect(effects).toBe(1);
     } finally {
       slow.disconnect();
       healthy.disconnect();
@@ -374,12 +402,54 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
     });
     await repo.claim("a", "orphan", "session");
     await pool.query(
+      `UPDATE ${schema}.agentplat_runners SET last_heartbeat=NOW()-INTERVAL '45 seconds' WHERE id='orphan'`,
+    );
+    expect(await repo.heartbeat("a", "orphan", "session")).toBe(true);
+    expect((await repo.get("a", task.id))?.status).toBe("leased");
+    await pool.query(
       `UPDATE ${schema}.agentplat_runners SET last_heartbeat=NOW()-INTERVAL '61 seconds' WHERE id='orphan'`,
     );
+    // A late heartbeat arriving before the reaper cannot revive this session.
+    expect(await repo.heartbeat("a", "orphan", "session")).toBe(false);
     await repo.reap();
     expect((await repo.get("a", task.id))?.status).toBe("pending");
     expect((await repo.list("a"))[0].status).toBe("offline");
   });
+  it("releases an expired session's leases on registration before the next reaper", async () => {
+    const registration = {
+      runnerId: "expired",
+      name: "Worker",
+      capabilities: [],
+      concurrencyLimit: 1,
+    };
+    expect(await repo.register("a", registration, "old")).toBe(true);
+    const task = await service.create("a", {
+      action: "execute",
+      payload: null,
+    });
+    const old = await repo.claim("a", "expired", "old");
+    await pool.query(
+      `UPDATE ${schema}.agentplat_runners SET last_heartbeat=NOW()-INTERVAL '61 seconds' WHERE id='expired'`,
+    );
+    expect(await repo.register("a", registration, "new")).toBe(true);
+    expect(
+      await repo.complete(
+        "a",
+        "expired",
+        "old",
+        task.id,
+        old!.leaseId!,
+        "completed",
+        null,
+        null,
+      ),
+    ).toBe(false);
+    const replacement = await repo.claim("a", "expired", "new");
+    expect(replacement).toMatchObject({ id: task.id, retries: 1 });
+    expect(replacement?.leaseId).not.toBe(old?.leaseId);
+    await repo.disconnect("a", "expired", "new");
+  });
+
   it("fences late receipts and stale sessions, and permits reconnect after disconnect", async () => {
     const registration = {
       runnerId: "fence",
@@ -475,6 +545,109 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
     expect(replacement.tasks[0].id).toBe(task.id);
     expect(replacement.tasks[0].retries).toBe(1);
   });
+  it("authorizes cancellation and fences its race with an execution receipt", async () => {
+    const routes = createRunnerRoutes({
+      service,
+      authenticate: (request) => request.headers.get("x-tenant-id"),
+      authorizeCancellation: (request) => request.headers.has("x-can-cancel"),
+    });
+    const cancel = (id: string, tenant = "a", authorized = true) =>
+      routes.request(`/api/runner-tasks/${id}/cancel`, {
+        method: "POST",
+        headers: {
+          "x-tenant-id": tenant,
+          ...(authorized ? { "x-can-cancel": "yes" } : {}),
+        },
+      });
+
+    const pending = await service.create("a", {
+      action: "execute",
+      payload: null,
+    });
+    expect((await cancel(pending.id, "a", false)).status).toBe(403);
+    expect((await cancel(pending.id, "b")).status).toBe(404);
+    expect((await cancel(pending.id)).status).toBe(200);
+    expect((await cancel(pending.id)).status).toBe(200);
+    expect((await repo.get("a", pending.id))?.error).toBeNull();
+
+    const runner = new AgentPlatRunnerClient({
+      url: address,
+      tenantId: "a",
+      token: "key-a",
+      runnerId: "cancellable",
+      name: "Worker",
+      capabilities: [],
+      concurrencyLimit: 1,
+      socketFactory: (url) => new WebSocket(url),
+    });
+    const started = Promise.withResolvers<AbortSignal>();
+    const receipt = Promise.withResolvers<null>();
+    let effects = 0;
+    runner.registerHandler("execute", async (_, context) => {
+      effects++;
+      started.resolve(context.signal);
+      return receipt.promise;
+    });
+    runner.connect();
+    try {
+      const active = await service.create("a", {
+        action: "execute",
+        payload: null,
+      });
+      const signal = await started.promise;
+      expect((await cancel(active.id)).status).toBe(200);
+      await wait(async () => signal.aborted);
+      receipt.resolve(null);
+      const next = await service.create("a", {
+        action: "execute",
+        payload: null,
+      });
+      await wait(
+        async () => (await repo.get("a", next.id))?.status === "completed",
+      );
+      expect((await cancel(next.id)).status).toBe(409);
+      expect(await repo.get("a", active.id)).toMatchObject({
+        status: "cancelled",
+        result: null,
+        error: expect.stringContaining("outcome unknown"),
+      });
+      expect(effects).toBe(2);
+    } finally {
+      receipt.resolve(null);
+      runner.disconnect();
+    }
+  });
+
+  it("fences a cancelled legacy worker without sending an extension frame", async () => {
+    const legacy = await connect("legacy");
+    const task = await service.create("a", {
+      action: "execute",
+      payload: null,
+    });
+    await wait(async () => legacy.tasks.length === 1);
+    await service.cancel("a", task.id);
+    await hub.tick();
+    expect(legacy.frames).not.toContain("cancel");
+    const lease = legacy.tasks[0];
+    legacy.ws.send(
+      JSON.stringify({
+        type: "completed",
+        taskId: task.id,
+        leaseId: lease.leaseId,
+        result: { applied: true },
+      }),
+    );
+    const next = await service.create("a", {
+      action: "execute",
+      payload: null,
+    });
+    await wait(async () => legacy.tasks.some((task) => task.id === next.id));
+    expect(await repo.get("a", task.id)).toMatchObject({
+      status: "cancelled",
+      result: null,
+    });
+  });
+
   it("keeps repository operations free of unexpected errors", () =>
     expect(errors).toEqual([]));
 });
@@ -492,4 +665,19 @@ describe("task validation", () => {
       }),
     ).rejects.toThrow(TypeError);
   });
+});
+
+it("rejects incompatible heartbeat intervals before attaching the Hub", () => {
+  const server = createServer();
+  const service = new RunnerService({} as any);
+  for (const heartbeatMs of [0, 30_000, 60_000, Infinity]) {
+    expect(
+      () =>
+        new RunnerHub(server, service, {
+          authenticate: () => true,
+          heartbeatMs,
+        }),
+    ).toThrow(RangeError);
+  }
+  expect(server.listenerCount("upgrade")).toBe(0);
 });

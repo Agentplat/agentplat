@@ -12,7 +12,7 @@ import {
   InMemoryA2AStateStore,
   discoverA2AAgent,
   createA2AFetch,
-} from "../dist/index.js";
+} from "@agentplat/a2a";
 import { fixture, input, principal } from "./helpers.mjs";
 test("official SDK, AgentPlat client, streamed tasks and durable duplicate protection", async () => {
   const f = await fixture();
@@ -325,4 +325,125 @@ test("parallel duplicate sends enter the execution boundary once", async () => {
   const values = await Promise.all(responses.map((r) => r.json()));
   assert.ok(values.every((v) => !v.error));
   assert.equal(f.runs(), 1);
+});
+
+test("streaming send survives its header timeout while the body remains active", async () => {
+  const f = await fixture({
+    async *execute() {
+      for (let i = 0; i < 5; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        yield { state: i === 4 ? "completed" : "working" };
+      }
+    },
+  });
+  const client = new A2AClient({
+    ...f.options,
+    network: {
+      ...f.network,
+      streamTimeouts: { connectionMs: 120, idleMs: 120 },
+    },
+  });
+  const events = [];
+  for await (const event of client.sendStream(input("active-stream")))
+    events.push(event);
+  assert.equal(events.at(-1).task.state, "completed");
+  assert.equal(events.at(-1).status, "received");
+  assert.equal(new Set(events.map((event) => event.task.taskId)).size, 1);
+});
+
+test("idle subscription reconnects through task reconciliation without resending work", async () => {
+  const complete = Promise.withResolvers();
+  let runs = 0;
+  const f = await fixture({
+    async *execute() {
+      runs++;
+      await complete.promise;
+      yield { state: "completed" };
+    },
+  });
+  const methods = [];
+  const client = new A2AClient({
+    ...f.options,
+    network: {
+      ...f.network,
+      subscriptionTimeouts: { idleMs: 25, totalMs: 500 },
+      async fetch(url, init) {
+        if (init.body) methods.push(JSON.parse(init.body).method);
+        return f.network.fetch(url, init);
+      },
+    },
+  });
+  const request = input("idle-subscription");
+  const sent = await client.send(request);
+  const updates = [];
+  try {
+    for await (const event of client.watch(
+      request.entryId,
+      request.operationId,
+    ))
+      updates.push(event);
+    assert.equal(updates.at(-1).status, "uncertain");
+    assert.equal(updates.at(-1).task.taskId, sent.task.taskId);
+  } finally {
+    complete.resolve();
+  }
+  const afterReconnect = [];
+  for await (const event of client.watch(request.entryId, request.operationId))
+    afterReconnect.push(event);
+  assert.equal(afterReconnect.at(-1).task.state, "completed");
+  assert.equal(afterReconnect.at(-1).task.taskId, sent.task.taskId);
+  assert.equal(afterReconnect.at(-1).status, "received");
+  assert.equal(runs, 1);
+  assert.equal(methods.filter((method) => method === "SendMessage").length, 1);
+  assert.ok(methods.includes("SubscribeToTask"));
+  assert.ok(methods.filter((method) => method === "GetTask").length >= 2);
+});
+
+test("unary transport bounds header wait independently of the response budget", async () => {
+  const fetch = createA2AFetch(
+    {
+      allow: async () => true,
+      credentials: async () => ({}),
+      connectionTimeoutMs: 5,
+      timeoutMs: 1000,
+      fetch: async (_url, { signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          }),
+        ),
+    },
+    "rpc",
+  );
+  await assert.rejects(fetch("https://agent.test/rpc"), /connection_timeout/);
+});
+
+test("the total streaming budget still bounds an active body", async () => {
+  const finished = Promise.withResolvers();
+  const f = await fixture({
+    async *execute() {
+      try {
+        for (let i = 0; i < 5; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          yield { state: i === 4 ? "completed" : "working" };
+        }
+      } finally {
+        finished.resolve();
+      }
+    },
+  });
+  const client = new A2AClient({
+    ...f.options,
+    network: { ...f.network, streamTimeouts: { idleMs: 120, totalMs: 85 } },
+  });
+  const request = input("total-stream");
+  const events = [];
+  for await (const event of client.sendStream(request)) events.push(event);
+  assert.equal(events.at(-1).status, "uncertain");
+  assert.equal(events.at(-1).task.state, "working");
+  await finished.promise;
+  assert.equal(
+    (await client.reconcile(request.entryId, request.operationId)).task.state,
+    "completed",
+  );
 });

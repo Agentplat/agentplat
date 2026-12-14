@@ -5,18 +5,14 @@ Custom External Data to persist the stable AgentPlat idempotency key, allowing
 lookup and reconciliation after a process crash. External Asana completion is
 only a projection and never completes an AgentPlat contribution automatically.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/work-management-asana@next
+npm install --save-exact @agentplat/work-management-asana@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The adapter follows the official Asana
 [Create a task](https://developers.asana.com/reference/createtask) and

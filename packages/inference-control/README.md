@@ -5,18 +5,15 @@ external actions and outbound messages. Standalone governed-action APIs are intr
 
 ## Installation
 
-Install the coordinated version after its distribution is verified:
-
 ```sh
-npm install @agentplat/inference-control@1.2.0
+npm install --save-exact @agentplat/inference-control@latest
 ```
 
-Keep the AgentPlat packages you use on the same coordinated version. See the
-[1.2.0 release record](https://github.com/Agentplat/agentplat/blob/main/docs/releases/1.2.0-preparation.md)
-for current preparation/distribution status before installing.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```sh
-pnpm add @agentplat/inference-control@1.2.0
+pnpm add --save-exact @agentplat/inference-control@latest
 ```
 
 ## Entry points

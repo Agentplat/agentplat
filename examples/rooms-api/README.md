@@ -2,8 +2,8 @@
 
 This is the smallest deployable AgentPlat application: a Hono API backed by
 PostgreSQL, the public Room domain service, an in-process event bus, and the
-deterministic mock runtime. It makes no external model calls and imports no
-any service operated by AgentPlat or other private code.
+deterministic mock runtime. It makes no external model calls and does not depend on
+services operated by AgentPlat or on private code.
 
 Use it as a runnable example, a local development server, or the starting
 point for a self-hosted agentic platform. Each infrastructure boundary is
@@ -37,13 +37,11 @@ worst-case input cost, including retries, before each request.
 
 ## Start with Docker
 
-Requirements: Docker Engine with Compose v2 and BuildKit.
+Requirements: Docker Engine with BuildKit and Compose v2 with support for `up --wait`.
+Run these commands from the repository root.
 
 ```sh
-cd examples/rooms-api
-cp .env.example .env
-docker compose up --build -d
-docker compose logs -f api
+sh examples/rooms-api/scripts/compose-up.sh
 ```
 
 Compose starts PostgreSQL, waits for it to become healthy, runs the Room
@@ -59,7 +57,7 @@ Check the API from another terminal:
 
 ```sh
 curl --fail http://localhost:3000/ready
-bash scripts/demo.sh
+bash examples/rooms-api/scripts/demo.sh
 ```
 
 The demo runs the complete vertical slice and prints the resulting Room
@@ -93,13 +91,13 @@ process over the same PostgreSQL state.
 Stop the application without deleting data:
 
 ```sh
-docker compose down
+docker compose -f examples/rooms-api/compose.yaml down
 ```
 
 To delete the local PostgreSQL volume and start from an empty database:
 
 ```sh
-docker compose down --volumes
+docker compose -f examples/rooms-api/compose.yaml down --volumes
 ```
 
 ## Run directly on Node.js
@@ -109,9 +107,8 @@ and a reachable PostgreSQL instance.
 From the repository root:
 
 ```sh
-corepack pnpm install
-corepack pnpm run build
-corepack pnpm --dir examples/rooms-api install --frozen-lockfile --ignore-workspace
+corepack pnpm install --frozen-lockfile
+corepack pnpm run demo:rooms:prepare
 ```
 
 Then load the local settings and run the migration:

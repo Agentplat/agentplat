@@ -1,3 +1,4 @@
+import { DefaultAgentRuntime } from "@agentplat/runtime";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -180,4 +181,55 @@ test("browser fetch validates the granted target and disables HTTP redirects and
       },
     },
   ]);
+});
+
+test("the runtime propagates cancellation and the earliest tool deadline to a scoped read", async () => {
+  const cancellation = new AbortController();
+  const started = Promise.withResolvers();
+  let resolves = 0;
+  const reader = new ScopedSourceReader(scope, {
+    resolveGrant: async () => {
+      resolves++;
+      return {
+        scope,
+        address,
+        kind: "connector",
+        target: "fixture",
+        adapter: async ({ signal }) => {
+          started.resolve(signal);
+          return new Promise((_, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), {
+              once: true,
+            }),
+          );
+        },
+      };
+    },
+  });
+  const tools = new InMemoryToolRegistry();
+  await registerSourceReadTool(tools, reader);
+  const runtime = new DefaultAgentRuntime();
+  const agent = { platform: "test" };
+  runtime.registerProvider("test", {
+    async run(_agent, _input, run) {
+      const { handler } = await run.tools.get("source_read");
+      return handler.invoke(address, {
+        tenant: run.tenant,
+        toolId: "source_read",
+        deadlineAtMs: Date.now() + 60_000,
+      });
+    },
+  });
+  const run = { tenant: context, tools, signal: cancellation.signal };
+  assert.equal(
+    (await runtime.run(agent, {}, { ...run, deadlineAtMs: Date.now() - 1 })).ok,
+    false,
+  );
+  assert.equal(resolves, 0);
+  const reading = runtime.run(agent, {}, run);
+  const signal = await started.promise;
+  cancellation.abort();
+  assert.equal(signal.aborted, true);
+  assert.equal((await reading).ok, false);
+  assert.equal(resolves, 1);
 });

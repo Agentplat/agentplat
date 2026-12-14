@@ -3,18 +3,14 @@
 A deterministic AgentPlat provider for local development, examples and tests.
 It performs no network or model calls and returns a draft artifact-shaped result.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/runtime-mock@next
+npm install --save-exact @agentplat/runtime-mock@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 For UI and transport tests it also supports ordered `responses`, exact
 `streamEvents`, token chunks, deterministic delays and a one-based

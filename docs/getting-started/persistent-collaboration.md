@@ -17,11 +17,23 @@ services. The optional model adapter is installed but inactive by default.
 From the repository root:
 
 ```sh
-cd examples/rooms-api
-cp .env.example .env
-docker compose up --build -d --wait
-node scripts/proposal-demo.mjs
+sh examples/rooms-api/scripts/compose-up.sh
+node examples/rooms-api/scripts/proposal-demo.mjs
 ```
+
+The helper preserves an existing `.env`, waits for the API health check and
+prints status and recent PostgreSQL, migration and API logs if startup fails.
+Set `ROOMS_WAIT_SECONDS` to extend the default 120-second readiness window.
+If you change the published API port, set `API_URL` to the address printed by
+Compose before running the demo. Stop with
+`docker compose -f examples/rooms-api/compose.yaml down` to keep the volume.
+
+To check a restart, save the Room ID from a completed demo, stop the project
+with `down`, and run the same startup helper using the same project name.
+Run `node examples/rooms-api/scripts/proposal-demo.mjs inspect ROOM_ID` to
+confirm the existing approval history. For a cold-start check, use a fresh
+`COMPOSE_PROJECT_NAME` and unused API and PostgreSQL host ports, set through
+`API_PORT` and `POSTGRES_PORT`.
 
 ## Start with local PostgreSQL
 
@@ -31,11 +43,15 @@ credentials into the example. From the repository root:
 
 ```sh
 corepack pnpm install --frozen-lockfile
-corepack pnpm run build
-corepack pnpm --dir examples/rooms-api install --frozen-lockfile --ignore-workspace
+corepack pnpm run demo:rooms:prepare
 corepack pnpm --dir examples/rooms-api migrate
 corepack pnpm --dir examples/rooms-api start
 ```
+
+The preparation command builds the source workspace and installs the Rooms API
+example from its own lockfile using `--ignore-workspace`. A root install alone
+does not supply its separate Hono dependencies. To diagnose an existing
+installation, run `node scripts/rooms-demo-setup.mjs --check`.
 
 In another terminal:
 

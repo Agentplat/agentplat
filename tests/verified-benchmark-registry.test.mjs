@@ -274,6 +274,26 @@ test("leaderboard is deterministic, ties share rank, and ineligible submissions 
   assert.equal("rank" in one.ineligibleSubmissions[0], false);
 });
 
+test("a replica missing paired evidence is reported and receives no rank", async () => {
+  const { adapter, scenario, suite, pairedBaseline } = await fixture();
+  const complete = submission({ scenario, suite, pairedBaseline });
+  const { pairedBaseline: _omitted, ...incomplete } = complete;
+  assert.ok(_omitted);
+  const leaderboard = benchmark.buildBenchmarkLeaderboardV1({
+    environmentDescriptor: adapter.descriptor,
+    suiteManifestDigest: suite.manifestDigest,
+    evidenceVerifier,
+    submissions: [complete, incomplete],
+  });
+  assert.equal(leaderboard.entries.length, 1);
+  assert.equal(leaderboard.ineligibleSubmissions.length, 1);
+  assert.equal(
+    leaderboard.ineligibleSubmissions[0].reason,
+    "submission_invalid",
+  );
+  assert.equal("rank" in leaderboard.ineligibleSubmissions[0], false);
+});
+
 test("paired baselines must replay the same scenario, seed, and resource budget", async () => {
   const first = await fixture("peers-500-interactions-5000", 10);
   const other = await fixture("peers-500-interactions-5000", 11);

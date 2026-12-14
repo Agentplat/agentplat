@@ -4,18 +4,14 @@ PostgreSQL durability for Governed Durable Workflows V1. The package persists
 immutable task/process definitions, revisioned process and task runs,
 idempotent operations, signals, transition events and delayed outcomes.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/workflows-postgres@next
+npm install --save-exact @agentplat/workflows-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 `PostgresWorkflowStoreV1` implements the same `WorkflowStoreV1` contract as the
 in-memory reference. `PostgresTaskOutcomeStoreV1` implements the browser-safe

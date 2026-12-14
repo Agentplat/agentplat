@@ -5,18 +5,14 @@ implements the `RoomRepository` and `RoomRepositoryTransaction` contracts from
 `@agentplat/rooms` and stores room state plus its durable domain events in one
 database transaction.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/rooms-postgres@next
+npm install --save-exact @agentplat/rooms-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ## Configure and migrate
 
@@ -174,7 +170,7 @@ The integration test applies and rolls back the migration and verifies tenant
 isolation, aggregate hydration, transactional rollback, immutable artifact
 versions, and append-only events.
 
-## Agent governance configuration (source preview)
+## Agent governance configuration (opt-in)
 
 Migration 013 adds transactional governance heads and immutable operation history.
 `PostgresAgentGovernanceStoreV1(pool, { schema })` implements the Rooms governance
@@ -185,20 +181,20 @@ rolling it back removes governance data and requires explicit data-loss consent.
 See [governance configuration](../../docs/agent-governance/configuration.md).
 Purpose execution remains disabled; this adapter persists suspended configuration.
 
-## Inception persistence (source preview)
+## Inception persistence (opt-in)
 
 Migration 014 adds immutable intake and assessments with a separate CAS head.
 `PostgresAgentInceptionStoreV1` checks the governance fence in the same transaction
 as each write; use the same schema as the governance adapter. Explicit rollback confirmation can target 014. No evaluation result authorizes execution.
 See [inception usage](../../docs/agent-governance/inceptions.md).
 
-## Attention signal persistence (source preview)
+## Attention signal persistence (opt-in)
 
 Migration 015 adds the immutable attention catalog and bounded stream state.
 `PostgresAttentionSignalStoreV1` commits observations and pending wakeups together
 under governance fencing and stream CAS. Explicit rollback confirmation can target 015. See [signal bounds and recovery](../../docs/agent-governance/signals.md).
 
-## Governed execution persistence (source preview)
+## Governed execution persistence (opt-in)
 
 Migration 016 adds activation statuses, immutable limit/task bindings, budget totals
 and effect receipts. `PostgresAgentExecutionStoreV1` serializes budget admission
@@ -206,7 +202,7 @@ with governance updates. Explicit rollback confirmation can target 016, and roll
 refuses activation history that earlier suspended-only code cannot interpret.
 See [execution recovery](../../docs/agent-governance/execution.md).
 
-## Qualified purpose mission persistence (source preview)
+## Qualified purpose mission persistence (opt-in)
 
 Migration 017 adds mission envelopes, immutable revision history and plan ownership.
 `PostgresPurposeMissionStoreV1` shares the governance serialization boundary with
@@ -217,7 +213,7 @@ See [mission recovery](../../docs/agent-governance/missions.md).
 
 See [governed continuity](../../docs/agent-governance/continuity.md) for objective 8: ancestry budgets, mixed-mode Handoffs, model replacement and qualified evolution receipts.
 
-## Room Planner source preview
+## Room Planner (opt-in)
 
 Migration 019 adds CAS Room Planner state, revision history and workflow result receipts.
 `PostgresRoomPlannerStore` and `PostgresRoomPlannerCallResults` perform no constructor I/O.
@@ -258,7 +254,7 @@ Room 020, workflow and follow-up/memory ledgers. Destructive rollback requires
 See [shared budgets and notices](../../docs/planner/shared-budgets-and-notices.md)
 for authority, recovery and adapter requirements. Constructors perform no I/O.
 
-### Actor-private conversation ledger (source preview)
+### Actor-private conversation ledger (opt-in)
 
 `runRoomConversationMigrations(pool, { schema, createSchema })` installs the
 independent `@agentplat/rooms-postgres/actor-conversations` V1 ledger;

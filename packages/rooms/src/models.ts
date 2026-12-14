@@ -209,6 +209,8 @@ export interface AssembledTaskContext {
     memoryIds: AgentPlatID[];
     threadId?: AgentPlatID;
     omittedMessageCount?: number;
+    omittedArtifactCount?: number;
+    omittedMemoryCount?: number;
   };
 }
 

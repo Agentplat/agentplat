@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "agentplat-collective-capability-evidence-v1",
+  "baselineDigest": "sha256:3767fd5b660f6ecc82dee249dbf67bcbd79ebc63160f7795f0f43519389b746e",
+  "entries": [
+    {
+      "capabilityId": "autonomous-local-peer-host",
+      "file": "packages/collective-host/tests/autonomous-node-evidence-snapshot.test.mjs",
+      "contract": "local bid proposal receives the persisted merge subset, not a late head",
+      "negative": "standalone node rejects structural execution and adaptation authorities",
+      "scope": "Hosted local bid and authority admission"
+    },
+    {
+      "capabilityId": "sparse-peer-discovery-routing",
+      "file": "tests/mesh-sparse-overlay.test.mjs",
+      "contract": "closed profiles derive bounded local views and recover through reserves",
+      "negative": "closed profiles derive bounded local views and recover through reserves",
+      "scope": "Bounded neighbor recovery and invalid routing-view rejection"
+    },
+    {
+      "capabilityId": "durable-causal-delivery-catch-up",
+      "file": "tests/collective-peer-host.test.mjs",
+      "contract": "peer host claims before admission and acknowledges only after durable completion",
+      "negative": "same-route claimed retry completes idempotently and a conflicting route fails closed",
+      "scope": "Durable acknowledgement and conflicting replay at the host boundary"
+    },
+    {
+      "capabilityId": "membership-epochs-attenuated-lineage",
+      "file": "packages/collective-membership/tests/agent-lineage-retirement.test.mjs",
+      "contract": "governed lifecycle suspends and resumes exact membership and lineage idempotently",
+      "negative": "lineage invokers reject structural fakes and retain construction-time dependencies",
+      "scope": "Membership and lineage transitions through governed invokers"
+    },
+    {
+      "capabilityId": "authenticated-rotation-aware-overlay-transport",
+      "file": "tests/mesh-crypto.test.mjs",
+      "contract": "reference verifier authenticates digest, signature and key state",
+      "negative": "verification enforces inclusive start, exclusive expiry and revocation",
+      "scope": "Envelope authentication and key validity, with route-level rotation still uncovered by this witness"
+    },
+    {
+      "capabilityId": "distributed-mission-decomposition",
+      "file": "packages/collective-host/tests/autonomous-node-evidence-snapshot.test.mjs",
+      "contract": "decomposition retry retains its exact admitted evidence snapshot",
+      "negative": "decomposition retry retains its exact admitted evidence snapshot",
+      "scope": "Decomposition replay accepts the retained input despite a later observed head"
+    },
+    {
+      "capabilityId": "decentralized-allocation-team-formation",
+      "file": "tests/distributed-team-allocation.test.mjs",
+      "contract": "durably records proposal admission before waiting for distributed bids",
+      "negative": "ignores a retired plan and rejects a wrong fence in the current round",
+      "scope": "Allocation admission and stale plan or wrong-fence rejection"
+    },
+    {
+      "capabilityId": "sparse-adversarial-agreement",
+      "file": "packages/collective-host/tests/reference-integrated-stack.test.mjs",
+      "contract": "in-process gateway runs real shard and reconciliation agreement rounds",
+      "negative": "verified finality rejects a gateway certificate without real shard proof",
+      "scope": "Shard agreement and rejection of absent finality proof"
+    },
+    {
+      "capabilityId": "adversarial-context-fusion-local-credibility",
+      "file": "tests/mission-context-fusion.test.mjs",
+      "contract": "resolves an opaque context digest and reauthenticates its exact certificate",
+      "negative": "rejects retained bytes whose resolution digest no longer binds",
+      "scope": "Scope of authenticated context resolution"
+    },
+    {
+      "capabilityId": "mission-execution-continuity-compromise-recovery",
+      "file": "tests/compromise-aware-recovery.test.mjs",
+      "contract": "replayed sparse exclusion retains the original durable application receipt",
+      "negative": "recovery runtime identity and construction-time ports resist structural fakes and rebinding",
+      "scope": "Durable recovery replay and rejection of false execution ports"
+    },
+    {
+      "capabilityId": "autonomous-adaptation-local-replanning",
+      "file": "packages/collective-host/tests/autonomous-adaptation-saga.test.mjs",
+      "contract": "adaptation saga applies an exact multi-action predecessor chain",
+      "negative": "adaptation saga rejects a stale second predecessor before any effect",
+      "scope": "Adaptation predecessor validation"
+    },
+    {
+      "capabilityId": "role-objective-context-drift-detection",
+      "file": "tests/semantic-alignment-agility.test.mjs",
+      "contract": "digest heuristic only signals exploration and steering preserves pre-step agility",
+      "negative": "hard role or mission constraints stop local action dispatch",
+      "scope": "Role and mission signal handling in semantic control"
+    },
+    {
+      "capabilityId": "inference-time-intervention",
+      "file": "tests/inference-control-operational-controller.test.mjs",
+      "contract": "operational controller closes black-box turn, tool and effect boundaries",
+      "negative": "missing fail-closed observation safe-stops before inference",
+      "scope": "Operational control observes and gates inference boundaries"
+    },
+    {
+      "capabilityId": "heterogeneous-open-black-box-adapters",
+      "file": "tests/heterogeneous-inference-intervention.test.mjs",
+      "contract": "token streaming assesses each token and emits permitted output",
+      "negative": "multimodal agent negotiation is closed and missing hooks fail before invocation",
+      "scope": "Heterogeneous adapter streaming and capability negotiation"
+    },
+    {
+      "capabilityId": "semantic-agility-governed-role-evolution",
+      "file": "tests/autonomous-compromise-recovery.test.mjs",
+      "contract": "governed role currentness uses nominal catalog identity and captured bindings",
+      "negative": "governed role currentness uses nominal catalog identity and captured bindings",
+      "scope": "Captured role catalog authority and structural-stand-in rejection"
+    },
+    {
+      "capabilityId": "anytime-statistical-guarantees-coupled-planning",
+      "file": "tests/inference-control-operational-controller.test.mjs",
+      "contract": "shortened horizon is consumed exactly and exhaustion requires replan",
+      "negative": "structural statistical ports fail closed on an unknown directive",
+      "scope": "Statistical horizon integration and invalid directive handling"
+    },
+    {
+      "capabilityId": "governed-agent-creation-termination",
+      "file": "packages/collective-membership/tests/reference-agent-factory-recovery.test.mjs",
+      "contract": "a pre-expiry retry uses the original verifier time and key interval",
+      "negative": "expired reservation crash is cancelled durably without extending authority",
+      "scope": "Factory replay with active or expired authority"
+    },
+    {
+      "capabilityId": "versioned-agent-simulation-interoperability",
+      "file": "packages/interop/tests/schema-sequence.test.mjs",
+      "contract": "portable runtime transfers a step-zero checkpoint with positive envelope sequences",
+      "negative": "client rejects a completed payload that violates the negotiated output schema",
+      "scope": "Portable checkpoint sequence and negotiated schema validation"
+    },
+    {
+      "capabilityId": "scale-safe-telemetry-executable-invariants",
+      "file": "packages/collective-host/tests/reference-integrated-stack.test.mjs",
+      "contract": "reference invariant gate enforces local risk and authority ceilings",
+      "negative": "reference invariant gate enforces local risk and authority ceilings",
+      "scope": "Executable risk and authority bounds through a reference gate"
+    }
+  ]
+}

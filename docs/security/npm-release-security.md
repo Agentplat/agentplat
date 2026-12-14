@@ -4,21 +4,19 @@
 to npm. **Status:** implemented repository controls plus explicitly identified
 external configuration.
 
-## Release-level alternative (activation authorized; setup in progress)
+## Scope
 
-A release-level OIDC profile has been prepared at the owner's request. See
-[npm direct release](npm-direct-release.md) for its gates, tests, migration and
-explicit activation proposal. The owner has authorized npm permission changes. It remains disabled until all
-relationships are verified and the enablement flags are set. The stage-only rules
-below remain the active policy for `release.yml` / `npm-production`.
+This policy covers the historical stage-only workflow `release.yml` and
+environment `npm-production`. See the [current publication policy](npm-direct-release.md)
+for protected direct OIDC publication and stable release evidence.
 
-## Security invariant
+## Stage-only invariant
 
-No CI job may make an AgentPlat package publicly installable. CI may only place
-the exact reviewed tarballs into npm staged publishing. A maintainer who did not
-initiate the release must normally review those staged bytes and approve them
-with 2FA. The standing owner exception below and historical version-bound exceptions
-permit owner approval without another reviewer. Neither waives byte review or 2FA.
+The CI staging job can place the exact reviewed tarballs into npm staged
+publishing. Public availability requires a maintainer to review the staged
+bytes and approve them with 2FA. The standing owner exception and historical
+version-bound exceptions below permit owner approval without a second person.
+Byte review and 2FA remain mandatory.
 
 The release uses one artifact set:
 

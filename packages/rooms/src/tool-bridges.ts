@@ -4,6 +4,7 @@ import type { JsonObject, JsonValue } from "@agentplat/core";
 import type {
   ToolInvocationContext,
   ToolInvocationResult,
+  ToolParameterSchema,
   ToolRegistry,
 } from "@agentplat/tools";
 import type { KnowledgeBundleRegistry } from "./knowledge-bundle.js";
@@ -46,16 +47,14 @@ export async function registerAgentRoomToolBridges(
       input: JsonObject,
       context: ToolInvocationContext,
     ) => Promise<ToolInvocationResult>,
+    parameters: ToolParameterSchema = { type: "object", additionalProperties: false },
   ) =>
     options.registry.register(
       {
         id,
         name: id,
         description,
-        parameters: {
-          type: "object",
-          additionalProperties: false,
-        },
+        parameters,
       },
       {
         invoke: async (input, context) => {
@@ -105,14 +104,25 @@ export async function registerAgentRoomToolBridges(
   );
   await register(
     AGENT_ROOM_TOOL_IDS.knowledgeRead,
-    "Read one document from an authorized agent knowledge bundle.",
-    async (input, context) => {
+    "Read a document or a cited UTF-16 span from an authorized agent knowledge bundle.",
+    async (input, context): Promise<ToolInvocationResult> => {
       const reference = text(input.reference, "reference");
       await requireKnowledgeRef(options, context, reference);
+      const documentId = text(input.documentId, "documentId");
+      if (input.start !== undefined || input.end !== undefined) {
+        const { sourceId, content, citation } = await options.knowledge.readFragment(
+          context.tenant.tenantId,
+          reference,
+          documentId,
+          integer(input.start, "start"),
+          integer(input.end, "end"),
+        );
+        return { ok: true, value: { sourceId, content, citation: { ...citation } } };
+      }
       const document = await options.knowledge.readDocument(
         context.tenant.tenantId,
         reference,
-        text(input.documentId, "documentId"),
+        documentId,
       );
       return {
         ok: true,
@@ -123,6 +133,17 @@ export async function registerAgentRoomToolBridges(
           metadata: document.metadata,
         },
       };
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        reference: { type: "string" },
+        documentId: { type: "string" },
+        start: { type: "integer", minimum: 0 },
+        end: { type: "integer", minimum: 1 },
+      },
+      required: ["reference", "documentId"],
     },
   );
   await register(

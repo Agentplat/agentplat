@@ -1,3 +1,4 @@
+import { assertPinnedWorkflowActions } from './helpers/pinned-workflow-actions.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -41,8 +42,7 @@ test("campaign readiness workflow is manual, secret-free and non-executing", asy
     "setup-node must not request pnpm caching before corepack enables pnpm",
   );
   assert.doesNotMatch(source, /matrix:\s*[\s\S]*?shard/iu);
-  for (const match of source.matchAll(/uses: ([^\s#]+)/g))
-    assert.match(match[1], /@[a-f0-9]{40}$/u);
+  await assertPinnedWorkflowActions(source);
   for (const block of workflowRunBlocks(source))
     assert.doesNotMatch(
       block,

@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "evidenceClass": "synthetic",
+  "projections": [
+    {
+      "title": "Reference workflow",
+      "volumes": [100, 1000, 10000],
+      "acceptanceBps": 7500,
+      "perSubmittedMicros": {
+        "compute": 60000,
+        "storage": 2000,
+        "review": 180000,
+        "retries": 25000,
+        "operations": 12000
+      },
+      "fixedPeriodMicros": {
+        "compute": 10000000,
+        "storage": 4000000,
+        "review": 0,
+        "retries": 0,
+        "operations": 40000000
+      }
+    }
+  ],
+  "ledger": {
+    "cases": [
+      {
+        "id": "case-1",
+        "outcome": "accepted",
+        "costMicros": {
+          "compute": 50000,
+          "storage": 1000,
+          "review": 150000,
+          "retries": 20000,
+          "operations": 10000
+        }
+      },
+      {
+        "id": "case-2",
+        "outcome": "accepted",
+        "costMicros": {
+          "compute": 60000,
+          "storage": 1000,
+          "review": 160000,
+          "retries": 0,
+          "operations": 10000
+        }
+      },
+      {
+        "id": "case-3",
+        "outcome": "failed",
+        "costMicros": {
+          "compute": 35000,
+          "storage": 1000,
+          "review": 40000,
+          "retries": 30000,
+          "operations": 20000
+        }
+      },
+      {
+        "id": "case-4",
+        "outcome": "abandoned",
+        "costMicros": {
+          "compute": 15000,
+          "storage": 1000,
+          "review": 25000,
+          "retries": 0,
+          "operations": 5000
+        }
+      }
+    ],
+    "sharedMicros": {
+      "compute": 0,
+      "storage": 2000,
+      "review": 0,
+      "retries": 0,
+      "operations": 18000
+    },
+    "accountedMicros": {
+      "compute": 160000,
+      "storage": 6000,
+      "review": 375000,
+      "retries": 50000,
+      "operations": 63000
+    }
+  }
+}

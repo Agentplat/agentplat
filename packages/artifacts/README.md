@@ -7,6 +7,15 @@ source code, CSV, HTML and JSON are supported as inert UTF-8 text; AgentPlat
 never executes artifact content. JSON artifacts are syntax-checked on create
 and update, then retained in their original text form.
 
+## Installation
+
+```sh
+npm install --save-exact @agentplat/artifacts@latest
+```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
+
 ## Use with a runtime
 
 Create an `ArtifactService` with an `ArtifactStore`, then explicitly register
@@ -65,17 +74,10 @@ inert artifact (`text/html`); preview rendering belongs to the consuming
 application and must use an isolated origin or a strict sandbox. This package
 does not generate documents or render previews.
 
-## Agents.Grishen integration
+## Host application integration
 
-The current Agents.Grishen web app already has compatible integration points:
-`src/server/db.ts` owns the shared PostgreSQL pool, `DB_SCHEMA` and `TENANT_ID`;
-`src/server/agent-runtime.ts` constructs the AgentPlat runtime and resolves
-per-speaker permissions; `src/server/tool-runtime.ts` adapts OpenAI Responses
-tool calls; and `src/server/pwa/worker.ts` runs background work. A concrete app
-integration can:
-
-1. Pin both new packages to the coordinated AgentPlat version in
-   `Doot_React_v2.2.0/Admin/web/package.json` and lockfile.
+1. Pin the artifacts packages to the coordinated AgentPlat version in the
+   consuming application's package manifest and lockfile.
 2. Reuse the server pool and configured schema with
    `new PostgresArtifactStore(pool, DB_SCHEMA)`. Add its explicit migration to
    the app's existing `db:migrate` operation; `getRoomService()` already fails
@@ -95,14 +97,12 @@ integration can:
 The app still owns per-user/Room policy, auth, quotas/retention, API delivery,
 preview/download UI and PDF/XLSX/PPTX generation. Existing text/Markdown
 responses and MCP/HTTP grants remain independent; artifact capability is
-additive and opt-in. The repository under `../agents-grishen` was inspected to
-identify these integration points, but it is not modified by this package
-change.
+additive and opt-in.
 
 Run `pnpm --filter @agentplat/artifacts test` for focused tests and
 `node examples/artifacts-agent/demo.mjs` after building this package.
 
-### Room access (source preview)
+### Room access (opt-in)
 
 Configure `ArtifactServiceOptions.roomAccess` to authorize read/write of linked
 artifacts by Room membership. The creator receives no bypass; revisions preserve

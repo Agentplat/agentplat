@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_DB: agentplat_test
           POSTGRES_USER: agentplat_test
@@ -27,7 +27,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       temporal:
-        image: temporalio/auto-setup:1.29.7
+        image: temporalio/auto-setup:1.29.7@sha256:f14912b699cf73015ad5c4fc18d522d4b014db90e794039214dfb7c022c2644f
         env:
           DB: postgres12
           DB_PORT: "5432"
@@ -48,6 +48,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 24.20.0
+      - name: Verify distribution records and test image pins
+        run: |
+          node scripts/release-distribution.mjs --check
+          node scripts/verify-ci-images.mjs
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run audit:dependencies:production
@@ -117,13 +121,21 @@ jobs:
         run: |
           pnpm run verify:mesh-postgres-faults
           pnpm run verify:mesh-soak -- --messages 9 --repetitions 2
-          pnpm run benchmark:mesh-adapters
+          pnpm run benchmark:mesh-adapters --output "$RUNNER_TEMP/mesh-adapter-benchmark.json"
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGDATABASE: agentplat_test
           PGUSER: agentplat_test
           PGPASSWORD: agentplat_test
+      - name: Retain the Mesh adapter benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mesh-adapter-benchmark-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mesh-adapter-benchmark.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Verify optional Jev example and experiment contracts
         run: node --test examples/rooms-api/test/proposal-reviewer.test.mjs experiments/jev-artifact-review/run.test.mjs
       - name: Verify standalone action control and independent consumers
@@ -210,6 +222,15 @@ jobs:
       - run: pnpm --filter @agentplat/workflows-temporal test:real
         env:
           TEMPORAL_ADDRESS: 127.0.0.1:7233
+      - run: pnpm --filter @agentplat/rooms-temporal test:real
+        env:
+          TEMPORAL_ADDRESS: 127.0.0.1:7233
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }} ${{ job.services.temporal.id }}
+          job-status: ${{ job.status }}
 
   node22-npm-consumer:
     runs-on: ubuntu-latest

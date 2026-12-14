@@ -1,11 +1,17 @@
 import { AgentPlatError } from '@agentplat/core';
 import type { JsonObject, JsonValue, Metadata } from '@agentplat/core';
+import {
+  parseModelSseJson,
+  readModelSse,
+  validateModelGenerationOptions,
+} from '@agentplat/model';
 import type {
   ChatMessage,
   ModelAdapter,
   ModelAdapterCapabilities,
   ModelExecutionContext,
   ModelFinishReason,
+  ModelGenerationOptionSupport,
   ModelRequest,
   ModelResult,
   ModelStreamEvent,
@@ -31,6 +37,8 @@ export interface OpenAICompatibleModelAdapterOptions {
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
   capabilities?: Partial<ModelAdapterCapabilities>;
+  /** Reject unsupported generation options before resolving credentials or sending requests. */
+  strictOptions?: boolean;
   /** Request final token usage from endpoints that support streamed accounting. */
   includeStreamUsage?: boolean;
 }
@@ -74,6 +82,7 @@ export interface ChatModelOptions extends Omit<
 export class OpenAICompatibleModelAdapter implements ModelAdapter {
   readonly id = 'openai-compatible';
   readonly capabilities: ModelAdapterCapabilities;
+  private readonly generationOptions: ModelGenerationOptionSupport;
   private readonly baseURL: string;
   private readonly fetchImplementation: typeof globalThis.fetch;
 
@@ -88,12 +97,24 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
         'A fetch implementation is required by the OpenAI-compatible adapter'
       );
     }
+    const declared = options.capabilities?.generationOptions;
+    this.generationOptions = {
+      temperature: declared?.temperature ?? true,
+      maxOutputTokens: declared?.maxOutputTokens ?? true,
+      stop: declared?.stop ?? true,
+      responseFormat:
+        options.capabilities?.structuredOutput === false
+          ? (declared?.responseFormat ?? ['text']).filter((format) => format === 'text')
+          : declared?.responseFormat ?? ['text', 'json'],
+      metadata: false,
+    };
     this.capabilities = {
       streaming: true,
       tools: true,
       structuredOutput: true,
       vision: true,
       ...options.capabilities,
+      generationOptions: this.generationOptions,
     };
   }
 
@@ -123,54 +144,66 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
         type: 'started',
         model: request.model ?? this.options.defaultModel,
       };
-      const decoder = new TextDecoder();
-      let buffer = '';
       let output = '';
       let id: string | undefined;
       let model: string | undefined;
-      let finishReason: ModelFinishReason = 'unknown';
+      let reason: string | undefined;
+      let metadata: Metadata | undefined;
+      let ended = false;
+      let sawChoice = false;
+      let sawFinalUsage = false;
       let usage: ModelUsage | undefined;
       const pendingCalls = new Map<
         number,
         { id?: string; name?: string; arguments: string }
       >();
 
-      for await (const chunk of response.body) {
-        if (context.signal?.aborted) throw abortError(context.signal);
-        buffer += decoder.decode(chunk, { stream: true });
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          const data = sseData(line);
-          if (data === undefined || data === '[DONE]') continue;
-          const event = parseObject(data, 'stream chunk');
-          id = stringValue(event.id) ?? id;
-          model = stringValue(event.model) ?? model;
-          usage = parseUsage(event.usage) ?? usage;
-          const choice = firstChoice(event);
-          if (!choice) continue;
-          finishReason = normalizeFinishReason(choice.finish_reason);
-          const delta = objectValue(choice.delta);
-          const content = stringValue(delta?.content);
-          if (content) {
-            output += content;
-            yield { type: 'text_delta', content };
-          }
-          collectToolCallDeltas(delta?.tool_calls, pendingCalls);
+      for await (const frame of readModelSse(response.body, context.signal)) {
+        if (frame.event !== 'error' && frame.data === '[DONE]') {
+          ended = true;
+          break;
         }
+        const event = parseModelSseJson(frame, 'The compatible endpoint');
+        id = stringValue(event.id) ?? id;
+        model = stringValue(event.model) ?? model;
+        const metadataUpdate = responseMetadata(event);
+        if (metadataUpdate) metadata = { ...metadata, ...metadataUpdate };
+        const choice = firstChoice(event);
+        reason = stringValue(choice?.finish_reason) || reason;
+        const usageUpdate = parseUsage(event.usage);
+        if (usageUpdate) {
+          usage = usageUpdate;
+          sawFinalUsage ||= reason !== undefined;
+        }
+        if (!choice) continue;
+        sawChoice = true;
+        const delta = objectValue(choice.delta);
+        const content = stringValue(delta?.content);
+        if (content) {
+          output += content;
+          yield { type: 'text_delta', content };
+        }
+        collectToolCallDeltas(delta?.tool_calls, pendingCalls);
       }
 
-      for (const call of completeToolCalls(pendingCalls)) {
-        yield { type: 'tool_call', call };
+      const canCloseWithoutSentinel =
+        this.baseURL !== defaultBaseURL &&
+        reason !== undefined &&
+        (!this.options.includeStreamUsage || sawFinalUsage);
+      if (!sawChoice || (!ended && !canCloseWithoutSentinel)) {
+        throw new AgentPlatError(
+          'ADAPTER_ERROR',
+          'The compatible stream ended before a completion choice was finalized'
+        );
       }
+      const toolCalls = completeToolCalls(pendingCalls);
+      for (const call of toolCalls) yield { type: 'tool_call', call };
       const result: ModelResult = {
         id,
         model,
         content: output,
-        finishReason,
-        ...(pendingCalls.size > 0
-          ? { toolCalls: completeToolCalls(pendingCalls) }
-          : {}),
+        ...termination(reason, metadata),
+        ...(pendingCalls.size > 0 ? { toolCalls } : {}),
         ...(usage ? { usage } : {}),
       };
       yield { type: 'completed', result };
@@ -187,6 +220,13 @@ export class OpenAICompatibleModelAdapter implements ModelAdapter {
     stream: boolean
   ): Promise<Response> {
     if (context.signal?.aborted) throw abortError(context.signal);
+    if (this.options.strictOptions) {
+      validateModelGenerationOptions(
+        request.options,
+        this.generationOptions,
+        'The compatible endpoint'
+      );
+    }
     const model = request.model ?? this.options.defaultModel;
     if (!model?.trim()) {
       throw new AgentPlatError(
@@ -384,6 +424,13 @@ async function readJson(response: Response): Promise<JsonObject> {
 }
 
 function parseCompletion(payload: JsonObject): ModelResult {
+  if (payload.error != null) {
+    throw new AgentPlatError(
+      'ADAPTER_ERROR',
+      'The compatible endpoint reported a generation error',
+      { details: payload.error }
+    );
+  }
   const choice = firstChoice(payload);
   if (!choice) {
     throw new AgentPlatError(
@@ -398,10 +445,9 @@ function parseCompletion(payload: JsonObject): ModelResult {
     id: stringValue(payload.id),
     model: stringValue(payload.model),
     content: stringValue(message?.content) ?? '',
-    finishReason: normalizeFinishReason(choice.finish_reason),
+    ...termination(stringValue(choice.finish_reason), responseMetadata(payload)),
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
     ...(usage ? { usage } : {}),
-    metadata: responseMetadata(payload),
   };
 }
 
@@ -515,28 +561,27 @@ function normalizeFinishReason(
     case 'length':
     case 'tool_calls':
     case 'content_filter':
+    case 'error':
       return value;
+    case 'function_call':
+      return 'tool_calls';
     default:
       return 'unknown';
   }
 }
 
-function sseData(line: string): string | undefined {
-  if (!line.startsWith('data:')) return undefined;
-  return line.slice(5).trimStart();
-}
-
-function parseObject(value: string, label: string): JsonObject {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (isObject(parsed)) return parsed as JsonObject;
-  } catch {
-    // The stable adapter error below intentionally excludes response content.
-  }
-  throw new AgentPlatError(
-    'ADAPTER_ERROR',
-    `The compatible endpoint returned an invalid ${label}`
-  );
+function termination(
+  reason: string | undefined,
+  metadata: Metadata | undefined
+): Pick<ModelResult, 'finishReason' | 'metadata'> {
+  const finishReason = normalizeFinishReason(reason);
+  return {
+    finishReason,
+    metadata:
+      finishReason === 'unknown' && reason
+        ? { ...metadata, providerFinishReason: reason }
+        : metadata,
+  };
 }
 
 function objectValue(value: unknown): JsonObject | undefined {

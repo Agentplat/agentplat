@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
+import { checkRoomsDemo } from "./rooms-demo-setup.mjs";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 async function run(script, env = process.env) {
@@ -18,6 +19,7 @@ async function run(script, env = process.env) {
     clearTimeout(timeout);
   }
 }
+await checkRoomsDemo();
 await run("examples/rooms-api/scripts/migrate.mjs");
 // Let the OS select an available local port; startup below detects binding errors.
 const socket = createServer();

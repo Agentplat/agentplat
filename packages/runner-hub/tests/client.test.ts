@@ -63,14 +63,16 @@ describe("portable SDK", () => {
     expect(sockets).toHaveLength(3);
     vi.restoreAllMocks();
   });
-  it("bounds local concurrency and never sends old results on a new socket", async () => {
+  it("bounds local concurrency and waits for orphaned handlers before asking for more work", async () => {
     vi.useFakeTimers();
     const { client, sockets } = setup();
     let finish!: (value: null) => void;
+    let activeSignal!: AbortSignal;
     client.registerHandler(
       "execute",
-      () =>
+      (_payload, { signal }) =>
         new Promise((resolve) => {
+          activeSignal = signal;
           finish = resolve;
         }),
     );
@@ -85,10 +87,12 @@ describe("portable SDK", () => {
     sockets[0].message({ type: "task", task: { ...task, id: "two" } });
     expect(sockets[0].sent[0]).toMatchObject({ type: "failed", taskId: "two" });
     sockets[0].close();
-    await vi.advanceTimersByTimeAsync(1000);
+    expect(activeSignal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets).toHaveLength(1);
     finish(null);
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets).toHaveLength(2);
     expect(sockets[1].sent).toEqual([]);
     client.disconnect();
   });

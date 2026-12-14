@@ -6,7 +6,7 @@ import {
   type MeshSimulationFaultPlan,
   type MeshSimulationLink,
   type MeshSimulationPrngVersion,
-} from './index.js';
+} from './simulation-contracts.js';
 
 const MAX_SCENARIO_PEERS = 1_024;
 

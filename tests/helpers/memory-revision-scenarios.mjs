@@ -33,8 +33,11 @@ export async function memoryRevisionScenarios(store) {
     status: "active",
     reason: "explicit preference",
   };
+  const mutableInput = structuredClone(input);
+  const pending = service.append(alice, mutableInput);
+  mutableInput.content.language = "mutated";
   const [first, replay] = await Promise.all([
-    service.append(alice, input),
+    pending,
     service.append(alice, input),
   ]);
   assert.deepEqual(first, replay);
@@ -61,6 +64,10 @@ export async function memoryRevisionScenarios(store) {
   );
   assert.equal(updates.filter((x) => x.status === "fulfilled").length, 1);
   assert.equal((await store.head("t", "preference")).revision, 2);
+  const page = await store.listRevisions("t", "preference", { limit: 1 });
+  assert.deepEqual(page.records, [first]);
+  page.records[0].content.language = "mutated";
+  assert.deepEqual(await store.revision("t", "preference", 1), first);
   const current = await service.read(alice, "preference");
   current.content = "mutated";
   assert.notEqual((await service.read(alice, "preference")).content, "mutated");
@@ -75,6 +82,17 @@ export async function memoryRevisionScenarios(store) {
     audience: { kind: "shared", scopeType: "workspace", scopeId: "w" },
     validUntil: "2026-10-18T00:00:00.000Z",
   });
+  const continuation = await store.listRevisions("t", "preference", {
+    cursor: page.nextCursor,
+  });
+  assert.deepEqual(continuation.records.map(({ revision, recordedAt }) => [revision, recordedAt]), [
+    [2, first.recordedAt],
+  ]);
+  assert.equal(continuation.nextCursor, undefined);
+  assert.deepEqual(
+    (await store.listRevisions("t", "preference")).records.map(({ revision }) => revision),
+    [1, 2, 3],
+  );
   assert.equal(
     (await service.read(bob, "preference")).digest,
     sharedRevision.digest,

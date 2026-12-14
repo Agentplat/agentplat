@@ -1,6 +1,42 @@
 # Changelog
 
+Dates below are the UTC publication dates of the versioned `@agentplat/framework`
+package. The [distribution history](docs/releases/stable-history.json) records
+the source, publication method, workflow and available manifest digests.
+
 ## Unreleased
+
+- Add `exportRoomV1` to project SDK Rooms onto the V1 schema while retaining SDK status and timestamps.
+
+- Honor JSON mode in native Gemini GenerateContent and streaming requests. Report
+  token limits as `length` and preserve the finish reason across trailing SSE
+  usage events.
+
+- Normalize Anthropic and Chat Completions finish reasons and surface truncated
+  or failed SSE streams across the Anthropic, Gemini and Chat Completions
+  adapters. Add generation-option declarations and opt-in strict validation.
+
+- Add opt-in strict Room task output acceptance at the post-output boundary.
+- Add portable multimodal chat input mapping and opt-in generation option
+  validation against adapter declarations. Forward configured stop sequences.
+- Add strict provider registration and explicit replacement for runtime and
+  framework platform registries.
+
+- Add optional model-specific Room context budgets, stable memory pages, and
+  verifiable retrieval citations tied to immutable knowledge fragments.
+
+- Identify Session provider attempts in turn events and reset partial output on
+  fallback. Add optional per-attempt reservations against shared budget accounts,
+  and use cache-aware, range-checked model pricing for the AgentPlat Planner.
+
+- Bind MCP Runtime mutation keys to authorized requests and add opt-in durable
+  recovery. Both MCP servers advertise their package version. MCP Docs now
+  returns relevant examples, exact package export paths, revisioned search
+  results and requirement recommendations that can abstain.
+
+- Propagate tool cancellation and deadlines, preserve uncertain action effects
+  for reconciliation, and expose Runner attempt context and opt-in Hub
+  cancellation. Separate A2A request, stream and subscription time budgets.
 
 - Add a dependency-aware `GET /ready` endpoint to the Rooms API example and
   use it as the Compose readiness check. `GET /health` remains the liveness check.
@@ -43,12 +79,78 @@
 - Add an opt-in enterprise Rooms HTTP profile with required actor identity and
   a profile-aware OpenAPI contract for message reads and execution sessions.
 
+## 1.11.0
+
+2026-12-12 UTC · [Upgrade notes](docs/releases/1.11.0-distribution.md)
+
+- Add a Chrome Prompt API entry point to the Gemini adapter. The English
+  [local chat example](examples/chrome-local-chat/) streams on-device Gemini Nano
+  responses through AgentPlat without an inference backend.
+- The Chrome Prompt API integration adds no SQL migrations.
+
+## 1.10.0
+
+2026-12-06 UTC · [Upgrade notes](docs/releases/1.10.0-distribution.md)
+
+- Add opt-in AgentCore tools for scoped web reads and approved scripts, with a
+  public example for AWS Browser and Code Interpreter.
+- Review the personal-agent guide before enabling optional AWS tools.
+
+## 1.9.0
+
+2026-12-05 UTC · [Upgrade notes](docs/releases/1.9.0-distribution.md)
+
+- Add governed Agent Room mail with explicit inbound acknowledgement and recovery
+  of unacknowledged deliveries.
+- Add confirmed standing permissions with owner-scoped PostgreSQL persistence.
+- Add recoverable execution and settlement with durable receipts and reconciliation.
+- Add the Amazon Bedrock Converse adapter and account for reported cache usage.
+- Add bounded document text inputs and an explicit document question contract.
+
+- Add tenant- and owner-isolated immutable object storage with lazy bucket
+  provisioning, conditional writes and SHA-256 read verification.
+
+- Add a grant-bound personal Gmail reader and opt-in private artifact bindings
+  for a verified tenant, owner and agent.
+
+- Add scoped read-only source tools with per-agent grants, content provenance and
+  an offline browser adapter for rendering explicitly granted pages.
+- Review the feature-specific storage and activation steps before enabling the optional profiles.
+
+## 1.8.0
+
+2026-11-13 UTC · [Upgrade notes](docs/releases/planner-initiatives-1.8.0.md)
+
+- Bounded, host-authorized read-only Planner initiatives.
+- Review initiative admission and the existing Planner CAS requirements before enabling the feature.
+
+## 1.7.0
+
+2026-11-12 UTC · [Upgrade notes](docs/releases/actor-private-rooms-1.7.0.md)
+
+- Opt-in actor-private conversations and Room-shared artifacts.
+- Apply the independent PostgreSQL conversation ledger before enabling actor-private conversations.
+
+## 1.6.0
+
+2026-11-12 UTC · [Upgrade notes](docs/releases/1.6.0-preparation.md)
+
 - Add Groq and Mistral endpoint presets and explicit-endpoint Azure OpenAI /
   Microsoft Foundry and Amazon Bedrock Chat Completions presets to the existing
   model adapter. Add shared contract tests and an opt-in joint provider smoke
   command; Bedrock bearer authentication does not implement Converse or SigV4.
-- Prepare the coordinated 70-package 1.6.0 cohort; see
-  [release preparation](docs/releases/1.6.0-preparation.md).
+- This release adds no SQL migrations.
+
+## 1.5.1
+
+2026-11-03 UTC · [Upgrade notes](docs/releases/1.5.1-preparation.md)
+
+- Planner recovery avoids redundant history writes for unchanged uncertain operations.
+- This patch adds no SQL migrations.
+
+## 1.5.0
+
+2026-10-30 UTC · [Upgrade notes](docs/releases/1.5.0-distribution.md)
 
 - Add shared periodic cost accounts, atomic total/category reservations and
   usage reconciliation across Planner and specialist calls, with workflow/evidence
@@ -71,57 +173,48 @@
   and notifications; accept attributed external/timer events without granting
   owner authority. See [conversation adoption](docs/planner/conversations.md).
 
-## 1.11.0
+## 1.4.0
 
-- Add a Chrome Prompt API entry point to the Gemini adapter. The English
-  [local chat example](examples/chrome-local-chat/) streams on-device Gemini Nano
-  responses through AgentPlat without an inference backend.
+2026-10-23 UTC · [Upgrade notes](docs/releases/1.4.0-distribution.md)
 
-## 1.10.0
+- Room Planner, reviewed persistent memory and versioned artifacts.
+- Apply Rooms 019 and workflows 001 for Planner. Configure optional memory and artifact ledgers separately.
 
-- Add opt-in AgentCore tools for scoped web reads and approved scripts, with a
-  public example for AWS Browser and Code Interpreter.
+## 1.3.0
 
-## 1.9.0
+2026-10-15 UTC · [Upgrade notes](docs/releases/1.3.0-preparation.md)
 
-- Add governed Agent Room mail with explicit inbound acknowledgement and recovery
-  of unacknowledged deliveries.
-- Add confirmed standing permissions with owner-scoped PostgreSQL persistence.
-- Add recoverable execution and settlement with durable receipts and reconciliation.
-- Add the Amazon Bedrock Converse adapter and account for reported cache usage.
-- Add bounded document text inputs and an explicit document question contract.
+- Edge Runner Hub and portable Runner client.
+- Review the optional Runner Hub lease persistence setup in the upgrade notes.
 
-- Add tenant- and owner-isolated immutable object storage with lazy bucket
-  provisioning, conditional writes and SHA-256 read verification.
+## 1.2.0
 
-- Add a grant-bound personal Gmail reader and opt-in private artifact bindings
-  for a verified tenant, owner and agent.
+2026-09-30 UTC · [Upgrade notes](docs/releases/stable1-2-distribution-20260930.md)
 
-- Add scoped read-only source tools with per-agent grants, content provenance and
-  an offline browser adapter for rendering explicitly granted pages.
+- Opt-in standalone governed external actions.
+- Apply optional action-control migrations explicitly when adopting the adapters.
 
-## 1.1.0 — in preparation, not published
+## 1.1.0
+
+2026-09-29 UTC · [Upgrade notes](docs/releases/stable1-1-distribution-20260929.md)
 
 - Add opt-in instruction/purpose governance: owner controls, inceptions, signals,
   limits, cumulative budgets and qualified mission/outcome execution.
 - Preserve legacy instruction definitions and digests. Add migrations 013–018,
   continuity/delegation, model replacement fences and progressive autonomy evidence.
 - Include the optional `@agentplat/assessor-typesafe` Jev adapter in the coordinated
-  66-package candidate. Jev is separately installed and is not a core dependency.
+  66-package cohort. Jev is separately installed and is not a core dependency.
 - Add the persistent support demo, adoption guidance and compatibility gates against
   the recorded stable 1.0.0 API/contracts; retain bounded evidence claims.
 - Coordinate dependency/security updates, including Temporal 1.24.0, Hono 4.13.9,
   fast-uri 3.1.7, ip-address 10.5.1 and the locked Next.js 16.3.6 reference.
-- See [preparation and upgrade notes](docs/releases/1.1.0-preparation.md). Package
-  publication, tag changes and runtime deployment are not part of preparation.
 
-## 1.0.0 — published 2026-09-22 (UTC)
+## 1.0.0
 
-- Establish a public API compatibility and maintenance policy for the 65-package
-  coordinated stable line, with explicit experimental capability boundaries.
-- Add production deployment and preview migration guidance.
-- All 65 packages are published under `latest`; registry and clean consumer
-  verification passed. See [distribution record](docs/releases/stable1-distribution-20260922.md).
+2026-09-22 UTC · [Upgrade notes](docs/releases/stable1-distribution-20260922.md)
+
+- First coordinated stable cohort and public compatibility policy.
+- Review the production guide and preview migration procedure before upgrading.
 
 ## 0.3.0-beta.10 — superseded before publication by 1.0.0
 

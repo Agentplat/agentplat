@@ -1,5 +1,10 @@
 import { AgentPlatError } from '@agentplat/core';
 import type { JsonObject } from '@agentplat/core';
+import {
+  parseModelSseJson,
+  readModelSse,
+  validateModelGenerationOptions,
+} from '@agentplat/model';
 import type {
   ModelAdapter,
   ModelAdapterCapabilities,
@@ -18,7 +23,17 @@ export interface AnthropicModelAdapterOptions {
   maxTokens?: number;
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
+  /** Reject unsupported generation options before issuing a request. */
+  strictOptions?: boolean;
 }
+
+const generationOptions = {
+  temperature: true,
+  maxOutputTokens: true,
+  stop: true,
+  responseFormat: ['text'],
+  metadata: false,
+} as const;
 
 /** Native Anthropic Messages API adapter with normalized streaming events. */
 export class AnthropicModelAdapter implements ModelAdapter {
@@ -28,6 +43,7 @@ export class AnthropicModelAdapter implements ModelAdapter {
     tools: false,
     structuredOutput: false,
     vision: false,
+    generationOptions,
   };
   private readonly fetchImplementation: typeof globalThis.fetch;
   private readonly baseURL: string;
@@ -68,28 +84,54 @@ export class AnthropicModelAdapter implements ModelAdapter {
       };
       let content = '';
       let reportedUsage: JsonObject | undefined;
-      for await (const payload of sse(response.body)) {
-        const type = text(payload.type);
-        if (type === 'content_block_delta') {
-          const delta = object(payload.delta);
-          const chunk = text(delta?.text);
-          if (chunk) {
-            content += chunk;
-            yield { type: 'text_delta', content: chunk };
-          }
+      let id: string | undefined;
+      let model = request.model ?? this.options.defaultModel;
+      let stopReason: string | undefined;
+      let stopped = false;
+      for await (const frame of readModelSse(response.body, context.signal)) {
+        const payload = parseModelSseJson(frame, 'Anthropic');
+        const type = payload.type;
+        if (type === 'message_stop') {
+          stopped = true;
+          break;
         }
-        // Usage fields are cumulative and provided across different events.
-        const update = type === 'message_start' ? object(object(payload.message)?.usage)
-          : type === 'message_delta' ? object(payload.usage) : undefined;
-        if (update) reportedUsage = { ...reportedUsage, ...update };
+        if (type === 'message_start') {
+          const message = object(payload.message);
+          id = text(message?.id);
+          model = text(message?.model) ?? model;
+          stopReason = text(message?.stop_reason);
+          reportedUsage = object(message?.usage);
+        } else if (type === 'message_delta') {
+          stopReason = text(object(payload.delta)?.stop_reason) ?? stopReason;
+          // Anthropic usage updates are cumulative.
+          reportedUsage = { ...reportedUsage, ...object(payload.usage) };
+        }
+        const block = object(payload.content_block);
+        const chunk =
+          type === 'content_block_delta'
+            ? text(object(payload.delta)?.text)
+            : type === 'content_block_start' && block?.type === 'text'
+              ? text(block.text)
+              : undefined;
+        if (chunk) {
+          content += chunk;
+          yield { type: 'text_delta', content: chunk };
+        }
+      }
+      if (!stopped) {
+        throw new AgentPlatError(
+          'ADAPTER_ERROR',
+          'Anthropic stream ended before message_stop'
+        );
       }
       const usage = usageOf(reportedUsage);
       yield {
         type: 'completed',
         result: {
+          id,
+          model,
           content,
-          model: request.model ?? this.options.defaultModel,
-          finishReason: 'stop',
+          ...termination(stopReason),
           ...(usage ? { usage } : {}),
         },
       };
@@ -104,6 +146,10 @@ export class AnthropicModelAdapter implements ModelAdapter {
     context: ModelExecutionContext,
     stream: boolean
   ): Promise<Response> {
+    context.signal?.throwIfAborted();
+    if (this.options.strictOptions) {
+      validateModelGenerationOptions(request.options, generationOptions, 'Anthropic');
+    }
     const model = request.model ?? this.options.defaultModel;
     if (!model)
       throw new AgentPlatError(
@@ -144,6 +190,12 @@ export class AnthropicModelAdapter implements ModelAdapter {
           model,
           max_tokens:
             request.options?.maxOutputTokens ?? this.options.maxTokens ?? 1024,
+          ...(request.options?.temperature !== undefined
+            ? { temperature: request.options.temperature }
+            : {}),
+          ...(request.options?.stop !== undefined
+            ? { stop_sequences: request.options.stop }
+            : {}),
           ...(system ? { system } : {}),
           messages,
           stream,
@@ -163,7 +215,15 @@ export class AnthropicModelAdapter implements ModelAdapter {
     return response;
   }
   private async json(response: Response): Promise<JsonObject> {
-    return object(await response.json()) ?? {};
+    const payload = object(await response.json());
+    if (!payload || payload.type === 'error' || payload.error != null) {
+      throw new AgentPlatError(
+        'ADAPTER_ERROR',
+        'Anthropic returned an invalid generation response',
+        { details: payload?.error }
+      );
+    }
+    return payload;
   }
 }
 
@@ -227,25 +287,29 @@ function result(payload: JsonObject): ModelResult {
     id: text(payload.id),
     model: text(payload.model),
     content,
-    finishReason:
-      text(payload.stop_reason) === 'max_tokens' ? 'length' : 'stop',
+    ...termination(text(payload.stop_reason)),
     ...(usage ? { usage } : {}),
   };
 }
-async function* sse(
-  body: ReadableStream<Uint8Array>
-): AsyncIterable<JsonObject> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? '';
-    for (const line of lines)
-      if (line.startsWith('data:')) {
-        const parsed = object(JSON.parse(line.slice(5).trim()));
-        if (parsed) yield parsed;
-      }
+function termination(
+  reason: string | undefined
+): Pick<ModelResult, 'finishReason' | 'metadata'> {
+  switch (reason) {
+    case 'end_turn':
+    case 'stop_sequence':
+      return { finishReason: 'stop' };
+    case 'max_tokens':
+    case 'model_context_window_exceeded':
+      return { finishReason: 'length' };
+    case 'tool_use':
+      return { finishReason: 'tool_calls' };
+    case 'refusal':
+      return { finishReason: 'content_filter' };
+    default:
+      return {
+        finishReason: 'unknown',
+        ...(reason ? { metadata: { providerFinishReason: reason } } : {}),
+      };
   }
 }
 function messageOf(error: unknown): string {

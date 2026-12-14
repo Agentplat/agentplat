@@ -5,9 +5,10 @@ Room governance:
 
 ```text
 ModelAdapter
-  ├── OpenAI-compatible Chat Completions
-  ├── future Anthropic / Gemini adapters
-  └── local compatible servers
+  ├── Anthropic Messages and Gemini GenerateContent
+  ├── OpenAI-compatible Chat Completions, including Gemini and local Ollama
+  ├── Amazon Bedrock Converse
+  └── Chrome Prompt API for on-device Gemini Nano
           ↓
 ChatAgentProvider or a full AgentProvider
           ↓
@@ -24,6 +25,67 @@ durable runs, artifacts and approvals.
 
 Keeping these layers separate lets a simple application change models without
 adopting an agent SDK, while advanced providers retain their native behavior.
+
+## Choose a protocol
+
+Run the [portable model example](../examples/portable-model-execution/demo.mjs)
+from a source checkout. It asserts the adapter ID, URL, authentication header
+and request body for each route using simulated Fetch responses.
+
+```sh
+corepack pnpm --filter @agentplat/model-anthropic... --filter @agentplat/model-gemini... --filter @agentplat/model-openai-compatible... build
+node examples/portable-model-execution/demo.mjs
+```
+
+| Route | Adapter factory | Transport |
+| --- | --- | --- |
+| Anthropic native | `anthropic({ apiKey, defaultModel })` | Messages request to `/v1/messages` |
+| Gemini native | `gemini({ apiKey, defaultModel })` | `generateContent` and `streamGenerateContent` |
+| Gemini compatible | `chatModel({ provider: 'gemini', apiKey, defaultModel })` | Chat Completions under `/v1beta/openai` |
+| Local Ollama | `chatModel({ provider: 'ollama', defaultModel })` | Chat Completions at `http://localhost:11434/v1` |
+
+For a browser-hosted local model, use the [Chrome Gemini Nano example](../examples/chrome-local-chat/).
+
+## Capability evidence
+
+The declarations describe what the adapter advertises. The simulated tests in
+the table exercise request encoding and response handling for fixture models.
+Live support varies by exact model, endpoint and deployment configuration.
+
+| Adapter and protocol | Declared streaming / tools / JSON / vision | Simulated model and checks | Test date | Live evidence |
+| --- | --- | --- | --- | --- |
+| `model-anthropic` · Messages REST/SSE | Yes / No / No / No | `fixture-model` · Text, options, finish reasons, and stream interruptions | 2026-12-12 | Unknown |
+| `model-gemini` · GenerateContent REST/SSE | Yes / No / Yes / No | `fixture-model` · Text, native request routing, and stream interruptions | 2026-12-12 | Unknown |
+| `model-openai-compatible` · Chat Completions | Yes / Yes / Yes / Yes, with configuration overrides | `test-model` for Azure, Bedrock, Groq and Mistral preset transport. `fixture-model` for Gemini and Ollama routing and for text, streaming, tool calls, JSON, and image handling | 2026-12-12 | Unknown |
+
+The compatible adapter retains its existing capability defaults. Set
+`capabilities` for your endpoint and selected model. Use the
+[optional provider probes](../packages/model-openai-compatible/README.md#joint-provider-smoke-test)
+to record a model, provider, protocol, date and probe outcomes for a real endpoint.
+
+For direct adapter calls, set `strictOptions: true` on any of the three HTTP
+adapters in the table to reject unsupported generation options before Fetch.
+Read `adapter.capabilities.generationOptions` for the configured support.
+Explicit `responseFormat: 'text'` uses the provider's default text mode.
+The compatible adapter lets you narrow its generation options for a model.
+These checks apply to the options passed to `ModelAdapter`.
+
+## Stream completion
+
+- Anthropic completes on a fully framed `message_stop`, after consuming the
+  stop reason reported in `message_delta`.
+- The default OpenAI endpoint completes on a fully framed `[DONE]` with at
+  least one completion choice. Custom compatible endpoints may also close
+  cleanly after a choice reports a finish reason, with final usage supplied
+  when requested.
+- Gemini completes at clean EOF after a candidate reports a finish reason or
+  the prompt reports a block reason. The stream can carry usage frames after
+  either signal.
+
+Malformed frames, in-band errors and EOF before the protocol terminal condition
+emit one `failed` event and reject the iterator. An explicit provider finish
+reason outside the normalized Anthropic or Chat Completions vocabulary maps to
+`unknown` and remains available in `result.metadata.providerFinishReason`.
 
 ## Direct quick run
 

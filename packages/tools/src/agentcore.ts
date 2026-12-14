@@ -1,4 +1,5 @@
 import type { TenantContext } from "@agentplat/core";
+import { invocationTimeout } from "./invocation-signal.js";
 import type { ToolRegistry } from "./index.js";
 import {
   createReadOnlyBrowserAdapter,
@@ -112,7 +113,7 @@ export async function registerAgentCoreCodeTool(
       },
     },
     {
-      async invoke(input, { tenant }) {
+      async invoke(input, { tenant, signal: callerSignal, deadlineAtMs }) {
         if (tenant.tenantId !== tenantId || tenant.actor?.actorId !== actorId) {
           return { ok: false, errorMessage: "Script execution denied" };
         }
@@ -130,8 +131,18 @@ export async function registerAgentCoreCodeTool(
         }
 
         const script = Object.freeze({ language, code });
-        const signal = AbortSignal.timeout(timeoutMs);
+        const timeout = invocationTimeout(timeoutMs, deadlineAtMs);
+        const controller = new AbortController();
+        const expire = () =>
+          controller.abort(new Error("Script execution timed out"));
+        if (timeout === 0) expire();
+        const timer = timeout > 0 ? setTimeout(expire, timeout) : undefined;
+        const signal = callerSignal
+          ? AbortSignal.any([callerSignal, controller.signal])
+          : controller.signal;
+        let started = false;
         try {
+          signal.throwIfAborted();
           if (!(await authorize(scope, script, tenant, signal))) {
             return { ok: false, errorMessage: "Script execution denied" };
           }
@@ -141,6 +152,7 @@ export async function registerAgentCoreCodeTool(
             signal.throwIfAborted();
             const blocks: string[] = [];
             let bytes = 0;
+            started = true;
             for await (const block of session.execute(script, signal)) {
               signal.throwIfAborted();
               if (typeof block !== "string" || block.length > maxOutputBytes) {
@@ -158,7 +170,15 @@ export async function registerAgentCoreCodeTool(
             await session.stop();
           }
         } catch {
-          return { ok: false, errorMessage: "Script execution failed" };
+          return {
+            ok: false,
+            errorMessage: "Script execution failed",
+            ...(started && signal.aborted
+              ? { effectStatus: "indeterminate" }
+              : {}),
+          };
+        } finally {
+          clearTimeout(timer);
         }
       },
     },

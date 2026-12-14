@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { priceModelUsage } from "@agentplat/model";
+import { priceRoomPlannerUsage } from "@agentplat/rooms";
 import { ChatAgentProvider } from "@agentplat/runtime";
 import { OpenAICompatibleModelAdapter } from "@agentplat/model-openai-compatible";
-import { AnthropicModelAdapter } from "../packages/model-anthropic/dist/index.js";
-import { GeminiModelAdapter } from "../packages/model-gemini/dist/index.js";
+import { AnthropicModelAdapter } from "@agentplat/model-anthropic";
+import { GeminiModelAdapter } from "@agentplat/model-gemini";
 
 const context = { tenant: { tenantId: "tenant" } };
 const request = {
@@ -112,7 +113,8 @@ test("native cache measurements preserve provider-specific input semantics", asy
               },
             },
             { type: "message_delta", usage: { output_tokens: 3 } },
-            { type: "message_delta", usage: { output_tokens: 5 } },
+            { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } },
+            { type: "message_stop" },
           )
         : Response.json({
             usage: {
@@ -148,7 +150,7 @@ test("native cache measurements preserve provider-specific input semantics", asy
               },
             },
             { usageMetadata: { candidatesTokenCount: 10 } },
-            { candidates: [] },
+            { candidates: [{ finishReason: "STOP" }] },
           )
         : Response.json({
             usageMetadata: {
@@ -208,4 +210,51 @@ test("prices uncached, cached, written and output tokens without double counting
     () => priceModelUsage({ ...usage, outputTokens: undefined }, price),
     /outputTokens/,
   );
+});
+
+test("Planner pricing shares cache accounting, rounding and integer bounds", () => {
+  const usage = {
+    inputTokens: 100,
+    outputTokens: 10,
+    cachedInputTokens: 60,
+    cacheCreationInputTokens: 20,
+  };
+  const legacy = { inputMicrosPerMillion: 2_000_000, outputMicrosPerMillion: 10_000_000 };
+  const cache = {
+    ...legacy,
+    cachedInputMicrosPerMillion: 200_000,
+    cacheCreationInputMicrosPerMillion: 3_000_000,
+  };
+  const unit = { inputMicrosPerMillion: 1_000_000, outputMicrosPerMillion: 1_000_000 };
+  const maximum = Number.MAX_SAFE_INTEGER;
+  const roundingUsage = { inputTokens: 2, outputTokens: 1, cachedInputTokens: 1 };
+  const roundingPrices = {
+    inputMicrosPerMillion: 600_000,
+    outputMicrosPerMillion: 600_000,
+    cachedInputMicrosPerMillion: 600_000,
+  };
+  for (const [reported, price, costMicros] of [
+    [usage, cache, 212],
+    [roundingUsage, roundingPrices, 2],
+    [{ inputTokens: maximum - 1, outputTokens: 1 }, unit, maximum],
+    [{ inputTokens: 0, outputTokens: 0 }, unit, 0],
+  ]) {
+    assert.equal(priceModelUsage(reported, price), costMicros);
+    assert.deepEqual(priceRoomPlannerUsage(reported, price), {
+      inputTokens: reported.inputTokens,
+      outputTokens: reported.outputTokens,
+      costMicros,
+    });
+  }
+  assert.equal(priceRoomPlannerUsage(usage, legacy).costMicros, 300);
+  assert.equal(priceModelUsage({ inputTokens: 100, outputTokens: 10 }, legacy), 300);
+  for (const price of [priceModelUsage, priceRoomPlannerUsage]) {
+    assert.throws(() => price({ inputTokens: maximum, outputTokens: 1 }, unit), /safe integer/);
+    assert.throws(() => price({ inputTokens: 1 }, unit));
+    assert.throws(() => price({ ...usage, cachedInputTokens: null }, cache));
+    assert.throws(() => price({ ...usage, cachedInputTokens: 90 }, cache), /exceed inputTokens/);
+    assert.throws(() => price(usage, { ...cache, cacheCreationInputMicrosPerMillion: undefined }),
+      /cacheCreationInputMicrosPerMillion/);
+    assert.throws(() => price(usage, { ...cache, outputMicrosPerMillion: undefined }));
+  }
 });

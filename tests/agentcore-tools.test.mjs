@@ -168,3 +168,30 @@ test("granted HTML uses a disposable offline Browser without exposing credential
   );
   assert.equal(calls.length, 4);
 });
+
+test("cancelling an executing script reports an unknown effect outcome and stops the session", async () => {
+  const registry = new InMemoryToolRegistry();
+  const cancellation = new AbortController();
+  let stopped = false;
+  await registerAgentCoreCodeTool(registry, {
+    scope,
+    authorize: async () => true,
+    start: async () => ({
+      async *execute(_script, signal) {
+        cancellation.abort();
+        signal.throwIfAborted();
+      },
+      async stop() {
+        stopped = true;
+      },
+    }),
+  });
+  const { handler } = await registry.get("run_script");
+  const result = await handler.invoke(script, {
+    tenant,
+    signal: cancellation.signal,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.effectStatus, "indeterminate");
+  assert.equal(stopped, true);
+});

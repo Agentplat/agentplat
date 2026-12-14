@@ -5,28 +5,17 @@ It composes the public `AgentRuntime` provider registry with an explicit work
 plan, bounded policies, observable execution state and revision-checked
 persistence.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
-
-```sh
-npm install @agentplat/collective-runtime@next
-```
-
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
-
 ## Installation
 
-Requires Node.js `>=20.19.3` and an npm client configured for the public npm
-registry. The current coordinated prerelease is published under `next`; pin the
-explicit version for reproducible consumer installs:
-
 ```sh
-npm install @agentplat/collective-runtime@0.3.0-beta.4 @agentplat/audit@0.3.0-beta.4
+npm install --save-exact @agentplat/collective-runtime@latest @agentplat/audit@latest
 ```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
+
+Requires Node.js `>=20.19.3`. The example uses `@agentplat/audit` for its audit
+sink.
 
 ```ts
 import { createMemoryAuditSink } from "@agentplat/audit";

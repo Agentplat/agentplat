@@ -277,6 +277,12 @@ jobs:
           path: ${{ runner.temp }}/readiness-receipts
           if-no-files-found: error
           retention-days: 30
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}
 
   safety-evidence:
     if: ${{ inputs.operation == 'assess' }}

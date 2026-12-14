@@ -1,3 +1,4 @@
+import { assertPinnedWorkflowActions } from './helpers/pinned-workflow-actions.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -110,8 +111,7 @@ test('registered preflight workflow is manual, least-privilege, protected and bo
     source,
     /node:20\.19\.3-bookworm-slim@sha256:fa43945ad45c5f8c50dbea0633d888ddeb739f7d4e06c7696a9d68b54054238a/,
   );
-  for (const match of source.matchAll(/uses: ([^\s#]+)/g))
-    assert.match(match[1], /@[a-f0-9]{40}$/);
+  await assertPinnedWorkflowActions(source);
 });
 
 test('workflow executes exactly one protected five-cell, twenty-slot preflight and then resumes it', async () => {

@@ -20,6 +20,19 @@ import {
   type WorkOfferPayload,
 } from "@agentplat/mesh-protocol";
 
+import {
+  collectAssignmentFenceHeads,
+  collectInitialLeaseHeads,
+  executionScopeKey,
+  meshAssignmentFenceKey,
+} from "./coordination-allocation-lease-projection.js";
+import { validateAssigneeObjectiveRelations } from "./coordination-allocation-objective-validation.js";
+import { normalizeAllocationSnapshot } from "./coordination-allocation-snapshot.js";
+import {
+  assertExactKeys,
+  assertPlainRecord,
+  compareAllocationTimestamps as compareTimestamp,
+} from "./coordination-allocation-validation.js";
 import type { MeshPeerIdentity } from "./contracts.js";
 import type {
   MeshAcceptedBidEvidence,
@@ -74,9 +87,9 @@ import {
   recordEntries,
 } from "./state.js";
 
+export { meshAssignmentFenceKey } from "./coordination-allocation-lease-projection.js";
+
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/;
-const rfc3339Pattern =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
 const utf8Encoder = new TextEncoder();
 const identityKeys = [
   "instanceId",
@@ -1787,173 +1800,6 @@ function materializeInitialLeaseState(
   });
 }
 
-function collectInitialLeaseHeads(
-  allocation: MeshAllocationState,
-): readonly (readonly [string, MeshLeaseHeadProjection])[] {
-  const candidates = new Map<string, MeshLeaseHeadProjection>();
-  for (const award of Object.values(allocation.localAwards)) {
-    const response = allocation.assignmentResponses[award.awardId];
-    if (award.status !== "accepted" || response?.kind !== "work.accept")
-      continue;
-    const scope = executionScopeKey({
-      objectiveId: award.objectiveId,
-      objectiveRevision: award.objectiveRevision,
-      workItemId: award.work.workItemId,
-      workItemRevision: award.work.workItemRevision,
-      ownerPeerId: award.work.ownerPeerId,
-      ownerEpoch: award.work.ownerEpoch,
-      awardId: award.awardId,
-      assignmentEpoch: award.assignmentEpoch,
-    });
-    candidates.set(
-      scope,
-      initialLeaseHead(
-        scope,
-        {
-          objectiveId: award.objectiveId,
-          objectiveDocumentId: award.objectiveDocumentId,
-          objectiveRevision: award.objectiveRevision,
-          workItemId: award.work.workItemId,
-          workItemRevision: award.work.workItemRevision,
-          ownerPeerId: award.work.ownerPeerId,
-          ownerEpoch: award.work.ownerEpoch,
-          assigneePeerId: award.assigneePeerId,
-          awardId: award.awardId,
-          assignmentEpoch: award.assignmentEpoch,
-          assignmentAuthorityId: award.assignmentAuthorityId,
-          fencingToken: award.fencingToken,
-          acceptanceId: response.responseId,
-          acceptanceMessageId: response.envelope.messageId,
-          leaseExpiresAt: award.leaseExpiresAt,
-          leaseExpiresAtLogical: award.leaseExpiresAtLogical,
-          workDeadline: award.workDeadline,
-          workDeadlineAt: award.work.workDeadlineAt,
-        },
-        allocation,
-      ),
-    );
-  }
-  for (const authority of Object.values(allocation.assigneeAuthorities)) {
-    const response = allocation.localAssignmentResponses[authority.awardId];
-    if (response?.kind !== "work.accept") continue;
-    const scope = executionScopeKey(authority);
-    const candidate = initialLeaseHead(
-      scope,
-      {
-        ...authority,
-        acceptanceMessageId: response.envelope.messageId,
-      },
-      allocation,
-    );
-    const existing = candidates.get(scope);
-    if (existing !== undefined && !sameData(existing, candidate))
-      throw new TypeError("Mesh initial lease authority is ambiguous");
-    candidates.set(scope, candidate);
-  }
-  return Object.freeze([...candidates]);
-}
-
-function collectAssignmentFenceHeads(
-  leaseHeads: Readonly<Record<string, MeshLeaseHeadProjection>>,
-  existing: Readonly<
-    Record<string, MeshAssignmentFenceHeadProjection>
-  > = Object.create(null),
-): readonly (readonly [string, MeshAssignmentFenceHeadProjection])[] {
-  const candidates = new Map<string, MeshAssignmentFenceHeadProjection>();
-  for (const leaseHead of Object.values(leaseHeads)) {
-    const key = meshAssignmentFenceKey(leaseHead);
-    if (existing[key] !== undefined) continue;
-    if (candidates.has(key))
-      throw new TypeError(
-        "Mesh assignment fence migration has a stable scope collision",
-      );
-    candidates.set(
-      key,
-      Object.freeze({
-        assignmentFenceKey: key,
-        objectiveId: leaseHead.objectiveId,
-        objectiveRevision: leaseHead.objectiveRevision,
-        workItemId: leaseHead.workItemId,
-        workItemRevision: leaseHead.workItemRevision,
-        ownerPeerId: leaseHead.ownerPeerId,
-        ownerEpoch: leaseHead.ownerEpoch,
-        assignmentEpoch: leaseHead.assignmentEpoch,
-        assignmentAuthorityId: leaseHead.assignmentAuthorityId,
-        fencingToken: leaseHead.fencingToken,
-        assigneePeerId: leaseHead.assigneePeerId,
-        activeAwardId: leaseHead.awardId,
-        phase:
-          leaseHead.status === "active"
-            ? "active"
-            : leaseHead.status === "expired"
-              ? "expired"
-              : "terminal",
-      }),
-    );
-  }
-  return Object.freeze([...candidates]);
-}
-
-function initialLeaseHead(
-  scope: string,
-  authority: Readonly<{
-    objectiveId: string;
-    objectiveDocumentId: string;
-    objectiveRevision: number;
-    workItemId: string;
-    workItemRevision: number;
-    ownerPeerId: string;
-    ownerEpoch: number;
-    assigneePeerId: string;
-    awardId: string;
-    assignmentEpoch: number;
-    assignmentAuthorityId: string;
-    fencingToken: string;
-    acceptanceId: string;
-    acceptanceMessageId: string;
-    leaseExpiresAt: string;
-    leaseExpiresAtLogical: number;
-    workDeadline: string;
-    workDeadlineAt: number;
-  }>,
-  allocation: MeshAllocationState,
-): MeshLeaseHeadProjection {
-  const execution = allocation.executionHeads[scope];
-  const terminal = execution !== undefined && execution.phase !== "active";
-  const expired =
-    !terminal && allocation.lastLogicalTime >= authority.leaseExpiresAtLogical;
-  const status = terminal ? "terminal" : expired ? "expired" : "active";
-  const timerId = leaseExpiryTimerId(scope);
-  return Object.freeze({
-    executionScopeKey: scope,
-    objectiveId: authority.objectiveId,
-    objectiveDocumentId: authority.objectiveDocumentId,
-    objectiveRevision: authority.objectiveRevision,
-    workItemId: authority.workItemId,
-    workItemRevision: authority.workItemRevision,
-    ownerPeerId: authority.ownerPeerId,
-    ownerEpoch: authority.ownerEpoch,
-    assigneePeerId: authority.assigneePeerId,
-    awardId: authority.awardId,
-    assignmentEpoch: authority.assignmentEpoch,
-    assignmentAuthorityId: authority.assignmentAuthorityId,
-    fencingToken: authority.fencingToken,
-    acceptanceId: authority.acceptanceId,
-    acceptanceMessageId: authority.acceptanceMessageId,
-    originalLeaseExpiresAt: authority.leaseExpiresAt,
-    originalLeaseExpiresAtLogical: authority.leaseExpiresAtLogical,
-    workDeadline: authority.workDeadline,
-    workDeadlineAt: authority.workDeadlineAt,
-    leaseRenewalSequence: 0,
-    currentLeaseExpiresAt: authority.leaseExpiresAt,
-    currentLeaseExpiresAtLogical: authority.leaseExpiresAtLogical,
-    status,
-    ...(status === "active"
-      ? { expiryTimerId: timerId, expiryTimerGeneration: 1 }
-      : {}),
-  });
-}
-
 function initialLeaseTimer(
   head: MeshLeaseHeadProjection,
 ): MeshCoordinationTimer {
@@ -1971,116 +1817,8 @@ function initialLeaseTimer(
   });
 }
 
-function leaseExpiryTimerId(scope: string): string {
-  return `lease.expiry:${sha256Base64Url(utf8Encoder.encode(scope))}`;
-}
-
 function sameData(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function validateAssigneeObjectiveRelations(
-  objectives: MeshObjectiveWorkState,
-  allocation: MeshAllocationState,
-): void {
-  const assignmentScopes = new Map<string, string>();
-  for (const offer of Object.values(allocation.receivedOffers)) {
-    const payload = offer.envelope.payload;
-    const key = JSON.stringify([
-      payload.objectiveId,
-      payload.objectiveRevision,
-    ]);
-    const document = objectives.objectiveDocuments[key];
-    const policy = objectives.objectivePolicies[key];
-    const signedBidWindow = logicalDeadline(
-      payload.bidDeadline,
-      offer.envelope.sentAt,
-      0,
-    );
-    if (
-      !document ||
-      !policy ||
-      document.envelope.payload.objectiveDocumentId !==
-        payload.objectiveDocumentId ||
-      policy.objectiveDocumentId !== payload.objectiveDocumentId ||
-      offer.receivedAt >= policy.expiresAt ||
-      compareTimestamp(offer.validityVerifiedAt, policy.validUntil) >= 0 ||
-      !signedBidWindow ||
-      signedBidWindow > document.envelope.payload.bidWindowMs ||
-      offer.workDeadlineAt > policy.expiresAt ||
-      compareTimestamp(payload.workDeadline, policy.validUntil) > 0 ||
-      payload.budgetReservationUnits > policy.maximumBudgetUnits ||
-      payload.requiredCapabilityKeys.some(
-        (capabilityKey) =>
-          !policy.permittedCapabilityKeys.includes(capabilityKey),
-      )
-    )
-      throw new TypeError("Mesh received offer Objective binding is invalid");
-  }
-  for (const bid of Object.values(allocation.localBids)) {
-    const offer = allocation.receivedOffers[bid.offerId];
-    if (
-      !offer ||
-      compareTimestamp(
-        bid.validityVerifiedAt,
-        offer.envelope.payload.bidDeadline,
-      ) >= 0
-    )
-      throw new TypeError("Mesh local bid Objective binding is invalid");
-  }
-  for (const award of Object.values(allocation.receivedAwards)) {
-    const payload = award.envelope.payload;
-    const bid = allocation.localBids[award.bidId];
-    const key = JSON.stringify([
-      payload.objectiveId,
-      payload.objectiveRevision,
-    ]);
-    const document = objectives.objectiveDocuments[key];
-    const policy = objectives.objectivePolicies[key];
-    const signedAcceptanceDuration = logicalDeadline(
-      payload.acceptanceDeadline,
-      award.envelope.sentAt,
-      0,
-    );
-    const signedLeaseDuration = logicalDeadline(
-      payload.leaseExpiresAt,
-      payload.leaseStartsAt,
-      0,
-    );
-    const assignmentScope = JSON.stringify([
-      payload.objectiveId,
-      payload.workItemId,
-      payload.workItemRevision,
-      payload.assignmentEpoch,
-    ]);
-    const existingAwardId = assignmentScopes.get(assignmentScope);
-    if (
-      !bid ||
-      !document ||
-      !policy ||
-      document.envelope.payload.objectiveDocumentId !==
-        payload.objectiveDocumentId ||
-      policy.objectiveDocumentId !== payload.objectiveDocumentId ||
-      award.receivedAt >= policy.expiresAt ||
-      compareTimestamp(award.validityVerifiedAt, policy.validUntil) >= 0 ||
-      (payload.authorityKind === "award" &&
-        (award.receivedAt >= bid.bidExpiresAtLogical ||
-          compareTimestamp(award.validityVerifiedAt, bid.bidExpiresAt) >= 0)) ||
-      !signedAcceptanceDuration ||
-      signedAcceptanceDuration > document.envelope.payload.acceptanceWindowMs ||
-      !signedLeaseDuration ||
-      signedLeaseDuration > document.envelope.payload.maximumLeaseDurationMs ||
-      award.acceptanceDeadlineAt > policy.expiresAt ||
-      award.leaseExpiresAtLogical > policy.expiresAt ||
-      compareTimestamp(payload.leaseExpiresAt, policy.validUntil) > 0 ||
-      (["awaiting_response", "accepted"].includes(award.status) &&
-        existingAwardId !== undefined &&
-        existingAwardId !== award.awardId)
-    )
-      throw new TypeError("Mesh received award Objective binding is invalid");
-    if (["awaiting_response", "accepted"].includes(award.status))
-      assignmentScopes.set(assignmentScope, award.awardId);
-  }
 }
 
 function validateAssigneeCoordinationRelations(
@@ -2172,294 +1910,10 @@ function validateAssigneeCoordinationRelations(
 }
 
 function validateSnapshot(snapshot: unknown): ParsedState {
-  assertPlainRecord(snapshot, "allocation snapshot");
-  const version = (snapshot as { schemaVersion?: unknown }).schemaVersion;
-  const legacy = version === 1 || version === 2;
-  const legacyV1 = version === 1;
-  const legacyV3 = version === 3;
-  const legacyV4 = version === 4;
-  const legacyV5 = version === 5;
-  assertExactKeys(
+  const { candidate, version } = normalizeAllocationSnapshot(
     snapshot,
-    [
-      "acceptedBidEvidence",
-      "assigneeAuthorities",
-      "assignmentResponses",
-      "bidHeads",
-      "executionHeads",
-      "leaseHeads",
-      "leaseRenewals",
-      "executionRecords",
-      "identity",
-      "lastLogicalTime",
-      "limits",
-      "localAssignmentResponses",
-      "localBids",
-      "localOffers",
-      "localAwards",
-      "receivedAwards",
-      "receivedOffers",
-      "reservations",
-      "schemaVersion",
-      "workAllocations",
-      ...(version === 6
-        ? [
-            "assignmentFenceHeads",
-            "leaseVotes",
-            "recoveryCertificates",
-            "takeoverProposals",
-            "witnessAssignments",
-          ]
-        : []),
-    ],
-    legacyV1
-      ? [
-          "acceptedBidEvidence",
-          "bidHeads",
-          "identity",
-          "lastLogicalTime",
-          "limits",
-          "localOffers",
-          "reservations",
-          "schemaVersion",
-          "workAllocations",
-        ]
-      : legacy
-        ? [
-            "acceptedBidEvidence",
-            "assignmentResponses",
-            "bidHeads",
-            "identity",
-            "lastLogicalTime",
-            "limits",
-            "localAwards",
-            "localOffers",
-            "reservations",
-            "schemaVersion",
-            "workAllocations",
-          ]
-        : legacyV3
-          ? [
-              "acceptedBidEvidence",
-              "assigneeAuthorities",
-              "assignmentResponses",
-              "bidHeads",
-              "identity",
-              "lastLogicalTime",
-              "limits",
-              "localAssignmentResponses",
-              "localBids",
-              "localAwards",
-              "localOffers",
-              "receivedAwards",
-              "receivedOffers",
-              "reservations",
-              "schemaVersion",
-              "workAllocations",
-            ]
-          : legacyV4
-            ? [
-                "acceptedBidEvidence",
-                "assigneeAuthorities",
-                "assignmentResponses",
-                "bidHeads",
-                "executionHeads",
-                "executionRecords",
-                "identity",
-                "lastLogicalTime",
-                "limits",
-                "localAssignmentResponses",
-                "localBids",
-                "localAwards",
-                "localOffers",
-                "receivedAwards",
-                "receivedOffers",
-                "reservations",
-                "schemaVersion",
-                "workAllocations",
-              ]
-            : legacyV5
-              ? [
-                  "acceptedBidEvidence",
-                  "assigneeAuthorities",
-                  "assignmentResponses",
-                  "bidHeads",
-                  "executionHeads",
-                  "executionRecords",
-                  "identity",
-                  "leaseHeads",
-                  "leaseRenewals",
-                  "lastLogicalTime",
-                  "limits",
-                  "localAssignmentResponses",
-                  "localBids",
-                  "localAwards",
-                  "localOffers",
-                  "receivedAwards",
-                  "receivedOffers",
-                  "reservations",
-                  "schemaVersion",
-                  "workAllocations",
-                ]
-              : [
-                  "acceptedBidEvidence",
-                  "assignmentFenceHeads",
-                  "assigneeAuthorities",
-                  "assignmentResponses",
-                  "bidHeads",
-                  "executionHeads",
-                  "executionRecords",
-                  "identity",
-                  "leaseHeads",
-                  "leaseRenewals",
-                  "leaseVotes",
-                  "lastLogicalTime",
-                  "limits",
-                  "localAssignmentResponses",
-                  "localBids",
-                  "localAwards",
-                  "localOffers",
-                  "receivedAwards",
-                  "receivedOffers",
-                  "recoveryCertificates",
-                  "reservations",
-                  "schemaVersion",
-                  "workAllocations",
-                  "takeoverProposals",
-                  "witnessAssignments",
-                ],
+    DEFAULT_MESH_ALLOCATION_LIMITS,
   );
-  const raw = snapshot as Record<string, unknown>;
-  if (
-    raw.schemaVersion !== 1 &&
-    raw.schemaVersion !== 2 &&
-    raw.schemaVersion !== 3 &&
-    raw.schemaVersion !== 4 &&
-    raw.schemaVersion !== 5 &&
-    raw.schemaVersion !== 6
-  )
-    throw new TypeError("Mesh allocation schema version is unsupported");
-  const assigneeRecords = {
-    receivedOffers: Object.create(null),
-    localBids: Object.create(null),
-    receivedAwards: Object.create(null),
-    localAssignmentResponses: Object.create(null),
-    assigneeAuthorities: Object.create(null),
-  };
-  const assigneeLimits = {
-    maximumReceivedOffers: (raw.limits as MeshAllocationLimits).maximumOffers,
-    maximumLocalBids: (raw.limits as MeshAllocationLimits).maximumOffers,
-    maximumReceivedAwards: (raw.limits as MeshAllocationLimits).maximumOffers,
-    maximumLocalAssignmentResponses: (raw.limits as MeshAllocationLimits)
-      .maximumOffers,
-    maximumAssignmentAuthorities: (raw.limits as MeshAllocationLimits)
-      .maximumOffers,
-  };
-  const executionRecords = {
-    executionRecords: Object.create(null),
-    executionHeads: Object.create(null),
-    leaseRenewals: Object.create(null),
-    leaseHeads: Object.create(null),
-  };
-  const executionLimits = {
-    maximumExecutionHeads: (raw.limits as MeshAllocationLimits).maximumOffers,
-    maximumExecutionRecords: (raw.limits as MeshAllocationLimits).maximumOffers,
-    maximumExecutionRecordsPerAssignment: Math.min(
-      (raw.limits as MeshAllocationLimits).maximumOffers,
-      DEFAULT_MESH_ALLOCATION_LIMITS.maximumExecutionRecordsPerAssignment,
-    ),
-    maximumLeaseRenewals: (raw.limits as MeshAllocationLimits).maximumOffers,
-  };
-  const candidateV5 = (legacyV1
-    ? {
-        ...raw,
-        schemaVersion: 5,
-        localOffers: migrateLegacyOffers(raw.localOffers),
-        localAwards: Object.create(null),
-        assignmentResponses: Object.create(null),
-        ...assigneeRecords,
-        ...executionRecords,
-        limits: {
-          ...(raw.limits as object),
-          maximumAwards: (raw.limits as MeshAllocationLimits).maximumOffers,
-          maximumAssignmentResponses: (raw.limits as MeshAllocationLimits)
-            .maximumOffers,
-          ...assigneeLimits,
-          ...executionLimits,
-        },
-      }
-    : version === 2
-      ? {
-          ...raw,
-          schemaVersion: 5,
-          ...assigneeRecords,
-          ...executionRecords,
-          limits: {
-            ...(raw.limits as object),
-            ...assigneeLimits,
-            ...executionLimits,
-          },
-        }
-      : version === 3
-        ? {
-            ...raw,
-            schemaVersion: 5,
-            ...executionRecords,
-            limits: {
-              ...(raw.limits as object),
-              ...executionLimits,
-            },
-          }
-        : legacyV4
-          ? {
-              ...raw,
-              schemaVersion: 5,
-              leaseRenewals: Object.create(null),
-              leaseHeads: Object.create(null),
-              limits: {
-                ...(raw.limits as object),
-                maximumLeaseRenewals: Math.min(
-                  (raw.limits as MeshAllocationLimits).maximumExecutionRecords,
-                  DEFAULT_MESH_ALLOCATION_LIMITS.maximumLeaseRenewals,
-                ),
-              },
-            }
-          : raw) as unknown as MeshAllocationState;
-  const candidate =
-    version === 6
-      ? (raw as unknown as MeshAllocationState)
-      : ({
-          ...candidateV5,
-          schemaVersion: 6,
-          assignmentFenceHeads: Object.create(null),
-          witnessAssignments: Object.create(null),
-          takeoverProposals: Object.create(null),
-          leaseVotes: Object.create(null),
-          recoveryCertificates: Object.create(null),
-          limits: {
-            ...candidateV5.limits,
-            maximumAssignmentFenceHeads: Math.min(
-              candidateV5.limits.maximumExecutionHeads,
-              DEFAULT_MESH_ALLOCATION_LIMITS.maximumAssignmentFenceHeads,
-            ),
-            maximumWitnessAssignments: Math.min(
-              candidateV5.limits.maximumExecutionHeads,
-              DEFAULT_MESH_ALLOCATION_LIMITS.maximumWitnessAssignments,
-            ),
-            maximumTakeoverProposals: Math.min(
-              candidateV5.limits.maximumExecutionRecords,
-              DEFAULT_MESH_ALLOCATION_LIMITS.maximumTakeoverProposals,
-            ),
-            maximumLeaseVotes: Math.min(
-              candidateV5.limits.maximumExecutionRecords,
-              DEFAULT_MESH_ALLOCATION_LIMITS.maximumLeaseVotes,
-            ),
-            maximumRecoveryCertificates: Math.min(
-              candidateV5.limits.maximumExecutionHeads,
-              DEFAULT_MESH_ALLOCATION_LIMITS.maximumRecoveryCertificates,
-            ),
-          },
-        } as MeshAllocationState);
   const identity = freezeIdentity(candidate.identity);
   const limits = resolveLimits(candidate.limits, true);
   assertMeshLogicalTime(candidate.lastLogicalTime);
@@ -2644,7 +2098,7 @@ function validateSnapshot(snapshot: unknown): ParsedState {
       throw new TypeError("Mesh recovery certificate key is invalid");
     freezeRecoveryCertificate(value, parsed.lastLogicalTime, limits);
   }
-  if (!legacyV1)
+  if (version !== 1)
     validateStateRelations(candidate, false, version !== 5 && version !== 6);
   return parsed;
 }
@@ -7126,53 +6580,6 @@ function executionRecordId(payload: MeshExecutionPayload): string {
   }
 }
 
-function executionScopeKey(
-  authority: Pick<
-    MeshExecutionHeadProjection,
-    | "objectiveId"
-    | "objectiveRevision"
-    | "workItemId"
-    | "workItemRevision"
-    | "ownerPeerId"
-    | "ownerEpoch"
-    | "awardId"
-    | "assignmentEpoch"
-  >,
-): string {
-  return JSON.stringify([
-    authority.objectiveId,
-    authority.objectiveRevision,
-    authority.workItemId,
-    authority.workItemRevision,
-    authority.ownerPeerId,
-    authority.ownerEpoch,
-    authority.awardId,
-    authority.assignmentEpoch,
-  ]);
-}
-
-/** Canonical assignment scope used for epoch fencing across awards. */
-export function meshAssignmentFenceKey(
-  authority: Pick<
-    MeshAssignmentFenceHeadProjection,
-    | "objectiveId"
-    | "objectiveRevision"
-    | "workItemId"
-    | "workItemRevision"
-    | "ownerPeerId"
-    | "ownerEpoch"
-  >,
-): string {
-  return JSON.stringify([
-    authority.objectiveId,
-    authority.objectiveRevision,
-    authority.workItemId,
-    authority.workItemRevision,
-    authority.ownerPeerId,
-    authority.ownerEpoch,
-  ]);
-}
-
 function validateBidEnvelope(
   input: unknown,
   verifyDigest: boolean,
@@ -7448,116 +6855,6 @@ function bidDeadlineTimerId(offerId: string): string {
   return `allocation.bid.${offerId}`;
 }
 
-function migrateLegacyOffers(value: unknown): unknown {
-  assertPlainRecord(value, "legacy local offers");
-  return Object.fromEntries(
-    Object.entries(value).map(([key, rawOffer]) => {
-      assertPlainRecord(rawOffer, "legacy local offer");
-      const createdAt = rawOffer.createdAt;
-      const bidDeadlineAt = rawOffer.bidDeadlineAt;
-      const bidDeadline = rawOffer.bidDeadline;
-      if (
-        !Number.isSafeInteger(createdAt) ||
-        !Number.isSafeInteger(bidDeadlineAt) ||
-        (bidDeadlineAt as number) <= (createdAt as number) ||
-        typeof bidDeadline !== "string"
-      ) {
-        throw new TypeError("Mesh legacy local offer deadline is invalid");
-      }
-      let validityVerifiedAt = subtractTimestampMilliseconds(
-        bidDeadline,
-        (bidDeadlineAt as number) - (createdAt as number),
-      );
-      assertPlainRecord(
-        rawOffer.recipientOffers,
-        "legacy local offer recipients",
-      );
-      for (const rawPrepared of Object.values(rawOffer.recipientOffers)) {
-        assertPlainRecord(rawPrepared, "legacy prepared offer");
-        assertPlainRecord(
-          rawPrepared.envelope,
-          "legacy prepared offer envelope",
-        );
-        const sentAt = rawPrepared.envelope.sentAt;
-        if (typeof sentAt !== "string")
-          throw new TypeError("Mesh legacy local offer deadline is invalid");
-        if (compareTimestamp(validityVerifiedAt, sentAt) < 0)
-          validityVerifiedAt = sentAt;
-      }
-      if (
-        logicalDeadline(
-          bidDeadline,
-          validityVerifiedAt,
-          createdAt as number,
-        ) !== bidDeadlineAt
-      )
-        throw new TypeError("Mesh legacy local offer deadline is invalid");
-      return [
-        key,
-        {
-          ...rawOffer,
-          validityVerifiedAt,
-        },
-      ];
-    }),
-  );
-}
-
-function subtractTimestampMilliseconds(
-  timestamp: string,
-  milliseconds: number,
-): string {
-  const match = rfc3339Pattern.exec(timestamp);
-  if (!match || !Number.isSafeInteger(milliseconds) || milliseconds < 1)
-    throw new TypeError("Mesh legacy local offer deadline is invalid");
-  const [
-    ,
-    yearText,
-    monthText,
-    dayText,
-    hourText,
-    minuteText,
-    secondText,
-    fractionText = "",
-    zone,
-    offsetSign,
-    offsetHourText,
-    offsetMinuteText,
-  ] = match;
-  const offsetMinutes =
-    zone === "Z"
-      ? 0
-      : (Number(offsetHourText) * 60 + Number(offsetMinuteText)) *
-        (offsetSign === "+" ? 1 : -1);
-  const wholeMilliseconds =
-    Date.UTC(
-      Number(yearText),
-      Number(monthText) - 1,
-      Number(dayText),
-      Number(hourText),
-      Number(minuteText),
-      Number(secondText),
-    ) -
-    offsetMinutes * 60_000;
-  const timestampNanoseconds =
-    BigInt(wholeMilliseconds) * 1_000_000n +
-    BigInt(fractionText.padEnd(9, "0"));
-  const anchorNanoseconds =
-    timestampNanoseconds - BigInt(milliseconds) * 1_000_000n;
-  if (anchorNanoseconds < 0n)
-    throw new TypeError("Mesh legacy local offer deadline is invalid");
-  const wholeSeconds = anchorNanoseconds / 1_000_000_000n;
-  const fraction = anchorNanoseconds % 1_000_000_000n;
-  const epochMilliseconds = wholeSeconds * 1_000n;
-  if (
-    epochMilliseconds > 8_640_000_000_000_000n ||
-    epochMilliseconds < -8_640_000_000_000_000n
-  )
-    throw new TypeError("Mesh legacy local offer deadline is invalid");
-  const base = new Date(Number(epochMilliseconds)).toISOString().slice(0, 19);
-  return `${base}.${fraction.toString().padStart(9, "0")}Z`;
-}
-
 function resolveLimits(
   overrides: Partial<MeshAllocationLimits> | undefined,
   complete: boolean,
@@ -7633,41 +6930,11 @@ function assertTimestamp(value: unknown, name: string): void {
   if (typeof value !== "string" || !compareMeshTimestamps(value, value).ok)
     throw new TypeError(`Invalid Mesh allocation ${name}`);
 }
-function compareTimestamp(left: string, right: string): number {
-  const result = compareMeshTimestamps(left, right);
-  if (!result.ok) throw new TypeError("Invalid Mesh allocation timestamp");
-  return result.value;
-}
 function assertRecord(
   value: unknown,
   name: string,
 ): asserts value is Readonly<Record<string, unknown>> {
   assertPlainRecord(value, name);
-}
-function assertPlainRecord(
-  value: unknown,
-  name: string,
-): asserts value is Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    (Object.getPrototypeOf(value) !== Object.prototype &&
-      Object.getPrototypeOf(value) !== null)
-  )
-    throw new TypeError(`Mesh allocation ${name} must be a plain record`);
-}
-function assertExactKeys(
-  value: object,
-  allowed: readonly string[],
-  required: readonly string[],
-): void {
-  const keys = Object.keys(value);
-  if (
-    keys.some((key) => !allowed.includes(key)) ||
-    required.some((key) => !Object.hasOwn(value, key))
-  )
-    throw new TypeError("Mesh allocation record has invalid keys");
 }
 function assertByteBound(value: unknown, maximum: number, name: string): void {
   let encoded: Uint8Array;

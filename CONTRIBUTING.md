@@ -34,8 +34,9 @@ corepack pnpm run check
   pack-smoke scripts must not maintain separate package lists.
 - Record cross-package architectural decisions under `docs/adr`.
 
-The project is in a `0.x` developer preview, but breaking changes still require
-an explicit changelog note and migration guidance.
+Published 1.x releases follow the [stability contract](docs/stability.md).
+Breaking changes to supported APIs require a new major release, an explicit
+changelog entry and migration guidance.
 
 ## Safety rule
 
@@ -78,6 +79,9 @@ corepack pnpm run verify:adoption-docs
 ```
 
 ## Focused verification
+
+Use the [development check profiles](docs/getting-started/development-checks.md)
+for Node and Corepack diagnostics, service requirements and the CI test matrix.
 
 Build the affected package and dependencies first, then run its existing tests.
 For example, when changing Rooms behavior:

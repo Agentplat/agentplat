@@ -67,6 +67,9 @@ const memoryScopes = new Set([
 ]);
 const memoryRetentions = new Set(["transient", "session", "durable", "until"]);
 
+/** Select whether a completed runtime response must contain a final delivery. */
+export type RoomTaskOutputAcceptance = "legacy" | "strict";
+
 export interface RoomServiceOptions {
   repository: RoomRepository;
   runtime?: AgentRuntime;
@@ -79,6 +82,14 @@ export interface RoomServiceOptions {
   runTimeoutMs?: number;
   /** Opt-in fail-closed enforcement for tools and external writes. */
   requireProtectedActionCheckpoints?: boolean;
+  /**
+   * Delivery policy for the service profile or selected tasks. Strict acceptance
+   * requires non-empty artifact content, a final finish reason when supplied,
+   * and no pending tool calls. Defaults to legacy completion behavior.
+   */
+  taskOutputAcceptance?:
+    | RoomTaskOutputAcceptance
+    | ((task: Readonly<RoomTask>) => RoomTaskOutputAcceptance);
   /** Explicit governed profile. Every run must bind current admitted governance. */
   executionGovernance?: RoomExecutionGovernancePortV1;
   /** Reject construction when a deployment requires governance but omitted its port. */
@@ -198,6 +209,7 @@ export class RoomService {
   private readonly runTimeoutMs: number;
   private readonly runLeaseGraceMs: number;
   private readonly requireProtectedActionCheckpoints: boolean;
+  private readonly taskOutputAcceptance: RoomServiceOptions["taskOutputAcceptance"];
   private readonly executionGovernance?: RoomExecutionGovernancePortV1;
   private readonly automaticCoordination?: RoomServiceOptions["automaticCoordination"];
   private readonly onEventPublishError: (
@@ -221,6 +233,7 @@ export class RoomService {
     this.requireProtectedActionCheckpoints =
       (options.requireProtectedActionCheckpoints ?? false) ||
       !!options.executionGovernance;
+    this.taskOutputAcceptance = options.taskOutputAcceptance;
     this.executionGovernance = options.executionGovernance;
     if (options.requireGovernedExecution && !this.executionGovernance) {
       throw new AgentPlatError(
@@ -1401,6 +1414,13 @@ export class RoomService {
         task,
         runtimeResult.output,
       );
+      const acceptance =
+        typeof this.taskOutputAcceptance === "function"
+          ? this.taskOutputAcceptance(task)
+          : this.taskOutputAcceptance;
+      if (acceptance === "strict") {
+        this.requireFinalTaskOutput(runtimeResult.result, artifactOutput.content);
+      }
       return this.mutate(tenantId, async (transaction) => {
         const { currentTask, currentRun } = await this.readTaskRun(
           transaction,
@@ -2465,6 +2485,35 @@ export class RoomService {
       assumptions: strings(artifact.assumptions),
       risks: strings(artifact.risks),
     };
+  }
+
+  private requireFinalTaskOutput(
+    result: JsonObject | undefined,
+    content: JsonValue,
+  ): void {
+    const finishReason = result?.finishReason;
+    if (finishReason !== undefined && finishReason !== "stop") {
+      throw new AgentPlatError(
+        "ADAPTER_ERROR",
+        `Room task did not produce a final delivery (finishReason: ${
+          typeof finishReason === "string" ? finishReason : "invalid"
+        })`,
+      );
+    }
+    const calls = result?.toolCalls;
+    if (calls !== undefined && !(Array.isArray(calls) && calls.length === 0)) {
+      throw new AgentPlatError(
+        "ADAPTER_ERROR",
+        "Room task delivery contains pending or invalid tool calls",
+      );
+    }
+    if (
+      content === null ||
+      (typeof content === "string" && !content.trim()) ||
+      (typeof content === "object" && Object.keys(content).length === 0)
+    ) {
+      throw new AgentPlatError("ADAPTER_ERROR", "Room task delivery is empty");
+    }
   }
 
   private event(

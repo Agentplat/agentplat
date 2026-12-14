@@ -204,6 +204,44 @@ test("keeps bilateral Wilson descriptive and unilateral Wilson decisive", () => 
   assert.ok(collectiveNormativeWilsonLower95V1(60, 60) >= 0.95);
 });
 
+test("registered mission-success boundaries differ by stratum", () => {
+  const failuresByStratum = { nominal: 1, benign: 2, adversarial: 1, mixed: 1 };
+  const failedCells = new Set();
+  const failuresAssigned = new Map();
+  const source = fixture((value, cell, runner, attempt, registered) => {
+    if (runner !== "adaptive_collective") return value;
+    const key = cell.cellId;
+    const assigned = failuresAssigned.get(cell.stratum) ?? 0;
+    if (attempt === "first" && assigned < failuresByStratum[cell.stratum]) {
+      failuresAssigned.set(cell.stratum, assigned + 1);
+      failedCells.add(key);
+    }
+    return failedCells.has(key)
+      ? projection(registered, cell, runner, attempt, "terminal_failure")
+      : value;
+  });
+  const analysis = analyzeCollectiveStatisticalCampaignNormativeV1(source);
+  const endpoint = (name) =>
+    analysis.endpoints.find((value) => value.endpoint === name);
+  const nominal = endpoint("nominal.adaptiveMissionSuccess");
+  const benign = endpoint("benign.adaptiveMissionSuccess");
+  assert.equal(nominal.numerator, 59);
+  assert.equal(nominal.threshold, 0.95);
+  assert.ok(nominal.acceptanceWilsonOneSided95Lower < nominal.threshold);
+  assert.equal(benign.numerator, 58);
+  assert.equal(benign.threshold, 0.9);
+  assert.ok(benign.acceptanceWilsonOneSided95Lower >= benign.threshold);
+  assert.ok(collectiveNormativeWilsonLower95V1(57, 60) < benign.threshold);
+  for (const stratum of ["adversarial", "mixed"]) {
+    const reportOnly = endpoint(`${stratum}.reportOnly`);
+    assert.equal(reportOnly.adaptiveSuccesses, 59);
+    assert.equal(reportOnly.claim, "report_only");
+  }
+  assert.ok(
+    analysis.reasonCodes.includes("normative_wilson_threshold_not_met"),
+  );
+});
+
 test("maps exactly 960 bound projections to 240 rows and is eligible", () => {
   const source = fixture();
   const mapped = mapCollectiveNormativeProjectionRowsV1(source);

@@ -396,3 +396,46 @@ test('resume rejects a different policy deployment identity', async () => {
     (error) => error.code === 'STATE_INVALID'
   );
 });
+
+test('Level 3 detects a runtime that drops the terminal lifecycle event', async () => {
+  async function verifyLifecycle(create) {
+    const runtime = new DefaultAgentRuntime();
+    runtime.registerProvider('test', {
+      async run() {
+        return { status: 'completed', output: 'Synthetic result' };
+      },
+    });
+    const collective = create({
+      collectiveId: 'collective-a',
+      objective: objective(),
+      plan: {
+        workItems: [{
+          workItemId: 'work-a',
+          summary: 'Produce a result.',
+          requiredCapabilityKeys: ['research'],
+        }],
+      },
+      runtime,
+      tenant: { tenantId: 'tenant-a' },
+      clock: sequentialClock(),
+    });
+    collective.register(agent('agent-a', 'research'));
+    const events = [];
+    collective.subscribe((event) => events.push(event.type));
+    const execution = await collective.run({ executionId: 'execution-a' });
+    assert.equal(execution.status, 'completed', 'collective.v1.execution_completed');
+    assert.equal(events.at(-1), 'execution.completed', 'collective.v1.terminal_lifecycle_event');
+  }
+
+  await verifyLifecycle(createCollective);
+  await assert.rejects(verifyLifecycle((options) => {
+    const collective = createCollective(options);
+    return {
+      register: (...args) => collective.register(...args),
+      run: (...args) => collective.run(...args),
+      subscribe: (listener) => collective.subscribe((event) => {
+        if (event.type !== 'execution.completed') listener(event);
+      }),
+    };
+  }), /collective\.v1\.terminal_lifecycle_event/);
+});

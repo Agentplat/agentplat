@@ -11,7 +11,7 @@ as your application needs it.
 
 [Website](https://agentplat.com) · [Documentation](https://doc.agentplat.com) · [GitHub](https://github.com/Agentplat/agentplat)
 
-> AgentPlat **1.11.0** is published under npm `latest` across 71 coordinated packages. See the [verified release](https://doc.agentplat.com/releases/1.11.0), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md).
+> Choose matching stable npm packages using the [release channels](docs/release-channels.md), [package catalog](docs/capability-catalog.md) and [production guide](docs/production.md).
 
 ## Build a personal agent
 
@@ -27,11 +27,21 @@ AgentPlat supplies the work model and integration boundaries. Your application s
 
 ## First execution
 
-Requirements: Node.js 22.13+, pnpm (via Corepack), and Git. This example needs no model key, database or external inference.
+To try a human review with released npm packages, use the
+[keyless Room review](examples/npm-room-review/). It needs three files
+and skips the monorepo build.
+
+### Source quick run
+
+Use Node.js 22.13+, Corepack and Git for the source quick run.
+See [development checks](docs/getting-started/development-checks.md) for
+Node requirements by use and how to diagnose the toolchain. The quick run
+needs no model key, database or external inference.
 
 ```sh
 git clone https://github.com/Agentplat/agentplat.git
 cd agentplat
+node scripts/dx-preflight.mjs source
 corepack pnpm install --frozen-lockfile
 corepack pnpm run example:quick
 ```
@@ -53,16 +63,10 @@ through AgentPlat on your device.
 | Internal platforms with durable work and human review | **[Persistent human-agent collaboration](docs/getting-started/persistent-collaboration.md)** | PostgreSQL; Docker or local Node.js |
 | Coordination between independent agent processes      | [Distributed coordination](docs/getting-started/distributed-coordination.md)                 | PostgreSQL and local HTTP peers     |
 
-For the recommended collaboration path:
-
-```sh
-cd examples/rooms-api
-cp .env.example .env
-docker compose up --build -d
-node scripts/proposal-demo.mjs
-```
-
-The guided demo prints the Room ID, research and proposal artifacts, a human revision decision, the approved version and event history. The default provider is deterministic and makes no external model calls.
+Follow the [collaboration startup guide](docs/getting-started/persistent-collaboration.md#start-with-docker)
+to wait for the healthy API and run the guided proposal demo. The demo prints
+the Room ID, proposal artifacts, human decisions and event history using a
+deterministic provider.
 
 ## Architecture
 

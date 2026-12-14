@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { loadPublicPackageCatalog } from "./public-package-catalog.mjs";
+import {
+  loadPublicPackageCatalog,
+  publishablePackages,
+} from "./public-package-catalog.mjs";
+import { assertReleaseLine } from "./release-line.mjs";
 import { readFile, access, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +26,9 @@ const documents = [
   "docs/discoverability/validation.md",
   "CONTRIBUTING.md",
   "docs/component-maturity.md",
+  "docs/production.md",
+  "docs/release-channels.md",
+  "docs/stability.md",
   "docs/releases/1.1.0-preparation.md",
   "docs/capability-catalog.md",
   "examples/rooms-api/README.md",
@@ -38,6 +45,52 @@ const documents = [
   "examples/agent-purpose-support/README.md",
   ...guides,
 ];
+const packageCatalog = await loadPublicPackageCatalog(root);
+await assertReleaseLine({
+  root,
+  catalog: packageCatalog,
+  rootManifest: manifest,
+});
+const publicPackages = publishablePackages(packageCatalog);
+const releaseChannels = await read("docs/release-channels.md");
+const cohort = `This source tree coordinates **${manifest.version}** across **${publicPackages.length} publishable packages**.`;
+assert.deepEqual(
+  releaseChannels
+    .split("\n")
+    .filter((line) => line.startsWith("This source tree coordinates ")),
+  [cohort],
+  `docs/release-channels.md: expected source cohort statement: ${cohort}`,
+);
+
+const packageReadmes = publicPackages.map((entry) => ({
+  document: `${entry.directory}/README.md`,
+  name: entry.name,
+}));
+for (const { document, name } of [
+  ...packageReadmes,
+  {
+    document: "docs/getting-started/first-execution.md",
+    name: "@agentplat/framework",
+  },
+]) {
+  const content = await read(document);
+  const command = `npm install --save-exact ${name}@latest`;
+  assert.ok(
+    content
+      .split("\n")
+      .some((line) => line === command || line.startsWith(`${command} `)),
+    `${document}: expected ${command}`,
+  );
+  assert.doesNotMatch(
+    content,
+    /@agentplat\/[\w-]+@next\b/,
+    `${document}: stable installation instructions must use latest`,
+  );
+}
+console.log(
+  `Verified stable installation instructions for ${packageReadmes.length} public packages and first execution.`,
+);
+
 for (const document of documents) {
   const content = await read(document);
   for (const match of content.matchAll(/\]\(([^)\s]+)\)/g)) {
@@ -103,19 +156,3 @@ for (const [directory, names] of Object.entries(exportsToCheck)) {
 console.log(
   `Adoption structure verified: ${documents.length} documents and public runtime exports. This is not a maturity certification.`,
 );
-
-if (manifest.version.includes("-")) {
-  const packageCatalog = await loadPublicPackageCatalog(root);
-  for (const entry of packageCatalog.packages.filter(
-    (entry) => entry.publish,
-  )) {
-    const readme = await read(`${entry.directory}/README.md`);
-    assert.ok(
-      readme.includes(`\nnpm install ${entry.name}@next\n`),
-      `${entry.name}: README must state the preview installation command explicitly`,
-    );
-  }
-  console.log(
-    "Verified explicit @next installation instructions for every public package.",
-  );
-}

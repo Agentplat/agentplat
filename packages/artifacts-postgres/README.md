@@ -6,6 +6,15 @@ updates run in transactions; the expected head revision is checked by the
 database update itself, so concurrent writers cannot silently overwrite one
 another. All reads are tenant and artifact scoped.
 
+## Installation
+
+```sh
+npm install --save-exact @agentplat/artifacts-postgres@latest
+```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
+
 ```ts
 await runMigrations(pool, { schema: "agentplat", createSchema: true });
 const store = new PostgresArtifactStore(pool, "agentplat");

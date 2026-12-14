@@ -1,3 +1,8 @@
+import {
+  priceModelUsage,
+  type ModelTokenPrice,
+  type ModelUsage,
+} from "@agentplat/model";
 import type { AgentDefinition, AgentRuntime } from "@agentplat/runtime";
 import type {
   RoomPlannerReasoner,
@@ -6,17 +11,19 @@ import type {
 import { RoomPlannerCallError } from "./room-planner-contracts.js";
 import { validateRoomPlannerProposal } from "./room-planner.js";
 
-/** Prices are integer USD micros per million tokens, supplied and versioned by the host. */
-export interface RoomPlannerModelPrice {
-  inputMicrosPerMillion: number;
-  outputMicrosPerMillion: number;
-}
+/**
+ * Host-supplied prices in USD micros per million tokens. A legacy price with
+ * both cache rates omitted charges all input at the standard input rate.
+ * Providing either cache rate requires explicit prices for reported cache usage.
+ */
+export interface RoomPlannerModelPrice extends ModelTokenPrice {}
+
+/** Price one reported Planner call. Invalid or unpriced usage cannot settle a reservation. */
 export function priceRoomPlannerUsage(
   value: unknown,
   price: RoomPlannerModelPrice,
 ): RoomPlannerUsage {
-  const usage = value as
-    { inputTokens?: number; outputTokens?: number } | undefined;
+  const usage = value as ModelUsage | undefined;
   if (
     !usage ||
     !Number.isSafeInteger(usage.inputTokens) ||
@@ -26,17 +33,21 @@ export function priceRoomPlannerUsage(
   )
     throw new Error("Reported usage is unavailable; retain the reservation");
   for (const v of Object.values(price))
-    if (!Number.isSafeInteger(v) || v < 0)
+    if (v !== undefined && (!Number.isSafeInteger(v) || v < 0))
       throw new Error("Invalid model price");
+  const effectivePrice =
+    price.cachedInputMicrosPerMillion === undefined &&
+    price.cacheCreationInputMicrosPerMillion === undefined
+      ? {
+          ...price,
+          cachedInputMicrosPerMillion: price.inputMicrosPerMillion,
+          cacheCreationInputMicrosPerMillion: price.inputMicrosPerMillion,
+        }
+      : price;
   return {
     inputTokens: usage.inputTokens!,
     outputTokens: usage.outputTokens!,
-    costMicros: Number(
-      (BigInt(usage.inputTokens!) * BigInt(price.inputMicrosPerMillion) +
-        BigInt(usage.outputTokens!) * BigInt(price.outputMicrosPerMillion) +
-        999_999n) /
-        1_000_000n,
-    ),
+    costMicros: priceModelUsage(usage, effectivePrice),
   };
 }
 export const ROOM_PLANNER_REASONING_INSTRUCTIONS = `You are the AgentPlat Planner, a competent collaborator coordinating specialists toward the user's actual goals.

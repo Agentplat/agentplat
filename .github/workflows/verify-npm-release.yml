@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_DB: agentplat_release_verify
           POSTGRES_USER: agentplat_release_verify
@@ -174,3 +174,9 @@ jobs:
           AGENTPLAT_REGISTRY_CONSUMER_PM: npm
           AGENTPLAT_REGISTRY_CONSUMER_PROFILE: portable
           NPM_CONFIG_USERCONFIG: /dev/null
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}

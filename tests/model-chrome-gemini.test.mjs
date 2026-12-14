@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ChromeGeminiNanoModelAdapter } from '../packages/model-gemini/dist/chrome.js';
+import { ChromeGeminiNanoModelAdapter } from '@agentplat/model-gemini/chrome';
 
 const context = { tenant: { tenantId: 'test' } };
 const request = {

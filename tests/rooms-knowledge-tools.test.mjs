@@ -10,6 +10,29 @@ import {
   registerAgentRoomToolBridges,
 } from '@agentplat/rooms';
 import { InMemoryToolRegistry } from '@agentplat/tools';
+import { knowledgeCitationScenarios } from './helpers/knowledge-citation-scenarios.mjs';
+
+test('synthetic citations survive corrections in immutable revisions', async () => {
+  await knowledgeCitationScenarios(new KnowledgeBundleRegistry(new InMemoryKnowledgeBundleStore()));
+});
+
+test('fragment reads reject a store returning altered data at the original reference', async () => {
+  const backing = new InMemoryKnowledgeBundleStore();
+  const registry = new KnowledgeBundleRegistry({
+    insert: (...args) => backing.insert(...args),
+    list: (...args) => backing.list(...args),
+    load: async (...args) => {
+      const stored = await backing.load(...args);
+      stored.documents[0].content = "Modified";
+      return stored;
+    },
+  });
+  const bundle = await registry.createRevision({
+    tenantId: 't', bundleId: 'guide', version: '1.0.0',
+    documents: [{ documentId: 'p', title: 'Hours', content: 'Open Tuesday' }],
+  });
+  await assert.rejects(registry.readFragment('t', bundle.reference, 'p', 0, 4), /revision digest/);
+});
 
 test('knowledge bundles are immutable, content-addressed and exactly replayable', async () => {
   const registry = new KnowledgeBundleRegistry(
@@ -99,6 +122,15 @@ test('Agent Room tool bridges persist knowledge reads, memory and artifacts thro
   );
   assert.equal(read.ok, true);
   assert.equal(read.value.content, 'Use authoritative sources.');
+  const span = await (
+    await tools.get(AGENT_ROOM_TOOL_IDS.knowledgeRead)
+  ).handler.invoke(
+    { reference: bundle.reference, documentId: 'policy', start: 4, end: 17 },
+    context
+  );
+  assert.equal(span.ok, true);
+  assert.equal(span.value.content, 'authoritative');
+  assert.equal((await knowledge.resolveFragment('tenant-1', span.value.citation)).content, span.value.content);
 
   const saved = await (
     await tools.get(AGENT_ROOM_TOOL_IDS.memorySave)

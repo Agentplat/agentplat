@@ -35,9 +35,8 @@ and its [manifest](../../config/room-planner-pilot-candidate-v1.json) identify a
 historical 1.1.0 source-preview cohort. They are retained without relabeling it as a
 1.3.0 qualification. That small synthetic study passed ten cases after diagnostic
 failures; it did not establish open-web reliability, human time savings or superiority
-over the legacy flow. Grishen's newer prompt composer and this source baseline require
-their own consumer checks. A new release candidate must be packed and qualified before
-its published bytes replace the source-preview installation.
+over the legacy flow. Qualify each consumer integration against the exact candidate
+packages before replacing a source-preview installation.
 
 The existing Rooms migration tests now include 019. Historical rollback tests explicitly
 remove that additive head before exercising older governed state. Random test schemas

@@ -9,9 +9,10 @@ export const PACKED_RUNTIME_DEPENDENCY_FIELDS = Object.freeze([
 
 /**
  * Published manifests must contain registry-compatible ranges rather than
- * workspace-only protocol references.
+ * workspace-only protocol references. For a current release artifact, compare
+ * those ranges with the workspace manifest used to pack it.
  */
-export function assertPackedInternalDependencyRanges(manifest) {
+export function assertPackedInternalDependencyRanges(manifest, sourceManifest) {
   assert.equal(
     typeof manifest?.name,
     'string',
@@ -49,5 +50,44 @@ export function assertPackedInternalDependencyRanges(manifest) {
         `${manifest.name}.${field}.${dependency} must include coordinated version ${manifest.version}`
       );
     }
+    if (sourceManifest) {
+      const sourceRanges = internalRanges(sourceManifest[field]);
+      const packedRanges = internalRanges(dependencies);
+      for (const dependency of new Set([
+        ...sourceRanges.keys(),
+        ...packedRanges.keys(),
+      ])) {
+        const expected = packedWorkspaceRange(
+          sourceRanges.get(dependency),
+          manifest.version
+        );
+        assert.equal(
+          packedRanges.get(dependency),
+          expected,
+          `${manifest.name}.${field}.${dependency} must match its packed source range ${expected}`
+        );
+      }
+    }
+  }
+}
+
+function internalRanges(dependencies = {}) {
+  return new Map(
+    Object.entries(dependencies).filter(([name]) =>
+      name.startsWith('@agentplat/')
+    )
+  );
+}
+
+function packedWorkspaceRange(sourceRange, version) {
+  switch (sourceRange) {
+    case 'workspace:*':
+      return version;
+    case 'workspace:^':
+      return `^${version}`;
+    case 'workspace:~':
+      return `~${version}`;
+    default:
+      return sourceRange;
   }
 }

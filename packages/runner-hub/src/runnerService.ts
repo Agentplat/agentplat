@@ -30,6 +30,12 @@ export class RunnerService {
   get(tenant: string, id: string) {
     return this.repository.get(tenant, id);
   }
+  /** Stop delivery within the authorized tenant. The caller owns authorization. */
+  cancel(tenant: string, id: string) {
+    if (!this.repository.cancel)
+      throw new Error("Runner cancellation is unavailable");
+    return this.repository.cancel(tenant, id);
+  }
   list(tenant: string) {
     return this.repository.list(tenant);
   }

@@ -28,25 +28,8 @@ let keysC;
 let resolver;
 let verifier;
 
-test.todo(
-  'rejects execution records statefully for unauthorized recipients, unresolved causal records, stale authority, expired leases, non-head checkpoints, and duplicate results'
-);
-test.todo(
-  'rejects release and cancellation statefully for unauthorized recipients, unresolved authority, stale epochs, terminal work, duplicate IDs, and invalid accounting'
-);
-test.todo(
-  'rejects lease renewals statefully for unauthorized recipients, unresolved predecessors, stale authority, expired leases, terminal work, sequence forks, and Objective policy limits'
-);
-test.todo(
-  'rejects takeover proposals statefully before recovery grace, from ineligible proposers, to non-witnesses, or against stale lease heads and non-next epochs'
-);
-test.todo(
-  'rejects lease votes statefully from non-witnesses, for unresolved or mismatched proposals, duplicate or conflicting epochs, unauthorized recipients, and terminal work'
-);
-test.todo(
-  'rejects lease certificates statefully for unresolved proposals or votes, insufficient or conflicting quorum, unauthorized assemblers or recipients, stale epochs, and terminal work'
-);
-
+// Stateful Work and Lease requirements use the allocation evaluator. See
+// docs/specification/agent-mesh-v1.md for the owning suites and cases.
 test.before(async () => {
   keys = await crypto.subtle.generateKey(MESH_SIGNATURE_ALGORITHM, true, [
     'sign',

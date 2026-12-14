@@ -39,3 +39,11 @@ evaluator digests, valid authorization, verified artifacts for every required
 shard, and measured results evaluated against the registered thresholds.
 Use `scripts/collective-beta3-registered-preflight.mjs` and the existing empirical
 campaign runbooks; do not reuse the historical authorization for changed code.
+
+The preflight reports decision-event count, planning-state diversity,
+participant diversity, distinct participant/state pairs, logical horizon and
+the accepted-event fraction for one reference mission. The current registered
+projector uses accepted-event status as its useful-decision proxy. Before a
+new confirmatory campaign, define a defensible utility assessor and sampling
+unit, test independence and exclusions in the preflight, and register any
+revised measurement before the first evaluated run.

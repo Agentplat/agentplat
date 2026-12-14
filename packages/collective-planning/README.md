@@ -8,18 +8,14 @@ with the existing Mesh coordination and Collective Control contracts. The
 browser-safe `@agentplat/collective-planning/evaluation` entry point defines a
 separate runner/environment boundary and replay-derived evidence contracts.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/collective-planning@next
+npm install --save-exact @agentplat/collective-planning@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The browser-safe `@agentplat/collective-planning/development-evidence` entry
 point closes a fixed source-development inventory only from signed capability

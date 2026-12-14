@@ -275,3 +275,9 @@ jobs:
             ${{ runner.temp }}/registered-preflight-results/preflight-receipt-*.json
           if-no-files-found: error
           retention-days: 30
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}

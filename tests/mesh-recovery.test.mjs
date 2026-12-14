@@ -111,6 +111,19 @@ function accepted(decision, label) {
   return decision.state;
 }
 
+function rejectsRecoveryEnvelope(state, envelope, time, payload, code, label) {
+  const variant = structuredClone(envelope);
+  Object.assign(variant.payload, payload);
+  const decision = evaluateVerifiedMeshAllocationEnvelope(
+    state,
+    verified(hashed(variant), RECOVERY_AT, time)
+  );
+  assert.equal(decision.accepted, false, label);
+  assert.equal(decision.code, code, label);
+  assert.equal(decision.state, state, label);
+  assert.equal(decision.effects, undefined, label);
+}
+
 function runtimeWithAllocation(state, allocation, logicalTime) {
   return createMeshAllocationRuntimeState(
     state.coordination,
@@ -745,6 +758,11 @@ test('expired witnessed work is fenced, recovered once, and resumes from its che
   assert.equal(conflict.code, 'recovery_duplicate_conflict');
   assert.equal(conflict.state, states.c);
 
+  const proposalForOwner = proposed.effects.find((effect) => effect.recipientPeerId === 'peer-a').envelope;
+  rejectsRecoveryEnvelope(states.a, proposalForOwner, recoveryTime,
+    { leaseExpiresAt: '2026-07-30T00:00:26.000Z' },
+    'recovery_authority_stale', 'proposal must match the expired lease head');
+
   for (const effect of proposed.effects) {
     const key = effect.recipientPeerId.slice(-1);
     states[key] = accepted(
@@ -813,6 +831,11 @@ test('expired witnessed work is fenced, recovered once, and resumes from its che
   );
   assert.equal(equivocation.accepted, false);
   assert.equal(equivocation.code, 'recovery_vote_conflict');
+
+  const voteForOwner = votes.b.decision.effects.find((effect) => effect.recipientPeerId === 'peer-a').envelope;
+  rejectsRecoveryEnvelope(states.a, voteForOwner, recoveryTime + 3,
+    { takeoverProposalId: 'unknown-proposal' },
+    'recovery_invalid', 'vote must resolve its proposal');
 
   for (const { decision } of Object.values(votes)) {
     for (const effect of decision.effects) {
@@ -911,6 +934,11 @@ test('expired witnessed work is fenced, recovered once, and resumes from its che
       preparedAt: recoveryTime + 6,
     }
   );
+  const certificateForWitness = certificateRecipients.find((recipient) => recipient.recipientPeerId === 'peer-b').envelope;
+  rejectsRecoveryEnvelope(states.b, certificateForWitness, recoveryTime + 6,
+    { leaseVoteIds: ['lease-vote-b', 'lease-vote-c', 'unknown-vote'] },
+    'recovery_authority_stale', 'certificate must resolve every vote');
+
   const certified = evaluateMeshAllocationCommand(
     states.a,
     { kind: 'allocation.recovery', recipients: certificateRecipients },

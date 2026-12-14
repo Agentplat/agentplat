@@ -64,7 +64,9 @@ checks the supplied evidence; it does not independently authenticate web sources
 
 A consuming application must independently implement identity and authorization, user-facing controls, source connectors, notifications, model/tool configuration, prices and production rollout. Planner is disabled unless the host explicitly enables it after qualifying the published package set and migrations. The 1.4.0 consumer fixture checks public APIs/types, Rooms migration 019, workflows migration 001 and recovery of completed workflow calls in an isolated PostgreSQL schema; it uses no production database or model credentials. This is bounded package integration evidence, not production-scale qualification.
 
-Any named consumer application integration, including Agents.Grishen, is separate work and is not included or claimed by the 1.4.0 package publication.
+Each consuming application qualifies its own integration against the published
+package, migrations and configured controls. The [synthetic evidence kit](../../experiments/room-planner-evidence/README.md)
+provides a public evaluator example.
 
 ## Qualification
 

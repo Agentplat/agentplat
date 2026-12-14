@@ -5,15 +5,12 @@ execution, Action Grant and evidence repositories.
 
 ## Installation
 
-Install the coordinated version after its distribution is verified:
-
 ```sh
-npm install @agentplat/collective-control-postgres@1.2.0
+npm install --save-exact @agentplat/collective-control-postgres@latest
 ```
 
-Keep the AgentPlat packages you use on the same coordinated version. See the
-[1.2.0 release record](https://github.com/Agentplat/agentplat/blob/main/docs/releases/1.2.0-preparation.md)
-for current preparation/distribution status before installing.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The adapter owns no policy transitions. Applications run the additive migration
 explicitly, initialize scoped repositories, and use the portable reducers for

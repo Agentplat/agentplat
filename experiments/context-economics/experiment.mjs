@@ -8,6 +8,8 @@ import {
 } from "@agentplat/rooms";
 import { createMockRuntime } from "@agentplat/runtime-mock";
 
+import { resolveRoomReferences } from "./references.mjs";
+
 const tenant = "context-experiment";
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
@@ -154,34 +156,20 @@ export function assemble(input, policy, maxBytes = 32000) {
   );
   let retrievalBytes = 0;
   if (policy === "selective") {
-    for (const id of manifest.messageIds) {
-      const message = state.messages.find(
-        (item) =>
-          item.id === id &&
-          item.roomId === state.room.id &&
-          item.tenantId === state.room.tenantId,
-      );
+    const references = resolveRoomReferences(state, manifest);
+    for (const { id, record: message } of references.messages) {
       if (!message) throw new Error("required message unavailable");
       if (!context.transcript.some((item) => item.id === id)) {
         context.transcript.unshift(message);
         retrievalBytes += bytes(message);
       }
     }
-    const selected = state.artifacts.filter(
-      (item) =>
-        manifest.artifactIds.includes(item.id) &&
-        item.roomId === state.room.id &&
-        item.tenantId === state.room.tenantId,
-    );
-    if (selected.length !== new Set(manifest.artifactIds).size)
+    if (references.artifacts.some(({ record }) => !record))
       throw new Error("required artifact unavailable");
-    for (const artifact of selected)
-      if (
-        !artifact.versions.some(
-          (version) => version.version === artifact.currentVersion,
-        )
-      )
-        throw new Error("current version unavailable");
+    if (references.artifacts.some(({ head }) => !head))
+      throw new Error("current version unavailable");
+    const matched = new Set(references.artifacts.map(({ record }) => record));
+    const selected = state.artifacts.filter((artifact) => matched.has(artifact));
     context.artifacts = new BoundedContextBuilder({
       ...options,
       artifactLimit: selected.length,

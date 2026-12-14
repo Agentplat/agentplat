@@ -2,8 +2,9 @@
 
 This is the editorial entry point for adoption status. Source availability,
 registry distribution, executable checks and operational evidence answer
-different questions. None implies another. All 70 packages are published at 1.4.0
-under npm `latest`; see the [verified distribution record](releases/1.4.0-distribution.md).
+different questions. See [release channels](release-channels.md) for the current
+stable cohort and the [verified distribution record](https://doc.agentplat.com/releases/1.11.0)
+for its registry and consumer checks.
 The [stability contract](stability.md) governs API compatibility independently of
 operational evidence.
 
@@ -31,7 +32,14 @@ export or every combination of adapters.
 
 ## Distribution
 
-The protected 1.4.0 workflow published 70/70 packages under `latest`. It published
+The protected 1.11.0 workflow published 71/71 packages via OIDC and verified
+npm `latest` at publication.
+The [release record](https://doc.agentplat.com/releases/1.11.0) documents
+package byte, signature, tag, source provenance and clean consumer checks.
+These checks establish distribution and bounded integration for the exercised
+configurations.
+
+The earlier 1.4.0 workflow published 70/70 packages under `latest`. It published
 68 through OIDC and verified two interactive bootstrap packages. Byte, signature,
 provenance and registry-consumer checks passed, including Planner and artifacts
 with PostgreSQL, portable/durable consumers and npm on Node 22. See the
@@ -41,9 +49,6 @@ bounded integration, not validation at production scale or general readiness.
 
 The `@agentplat/artifacts` packages support inert Markdown, text, code, CSV, HTML
 and syntactically validated JSON. They do not generate PDF, XLSX or PPTX.
-
-Historical Beta distribution observations below are retained as historical evidence.
-They do not supersede the stable 1.4.0 release record.
 
 ## Evidence sources and maintenance
 

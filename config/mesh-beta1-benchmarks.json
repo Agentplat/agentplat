@@ -4,17 +4,32 @@
   "diagnosticOnly": true,
   "profiles": {
     "typical": {
-      "samples": 20,
-      "operationsPerSample": 16,
+      "samples": 128,
+      "warmupSamples": 4,
+      "operationsPerSample": 8,
       "concurrency": 1
     },
+    "async": {
+      "samples": 128,
+      "warmupSamples": 4,
+      "operationsPerSample": 8,
+      "concurrency": 4
+    },
     "boundary": {
-      "samples": 8,
+      "samples": 128,
+      "warmupSamples": 4,
       "operationsPerSample": 4,
       "concurrency": 1
     },
     "postgres": {
-      "samples": 16,
+      "samples": 128,
+      "warmupSamples": 4,
+      "operationsPerSample": 1,
+      "concurrency": 1
+    },
+    "conformance": {
+      "samples": 128,
+      "warmupSamples": 4,
       "operationsPerSample": 1,
       "concurrency": 1
     }

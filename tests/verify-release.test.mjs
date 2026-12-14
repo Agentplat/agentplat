@@ -3,6 +3,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  discoverWorkspacePackageManifests,
+  loadPublicPackageCatalog,
+} from '../scripts/public-package-catalog.mjs';
 import {
   assertBrowserEntrypointGraph,
   assertInternalDependenciesArePublishable,
@@ -165,6 +170,22 @@ test('browser traversal rejects undeclared internal browser subpaths', async (t)
     () => assertBrowserEntrypointGraph(fixture.graph),
     /not declared as a browser entrypoint/
   );
+});
+
+test('the release catalog covers the public Chrome Gemini browser export', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const { packages } = await loadPublicPackageCatalog(root);
+  const records = await discoverWorkspacePackageManifests(root);
+
+  await assertBrowserEntrypointGraph({
+    root,
+    rootPackage: '@agentplat/model-gemini',
+    rootEntrypoint: './chrome',
+    catalogByName: new Map(packages.map((entry) => [entry.name, entry])),
+    packageRecordsByName: new Map(
+      records.map((record) => [record.manifest.name, record])
+    ),
+  });
 });
 
 test('browser traversal rejects unmodeled external packages', async (t) => {

@@ -109,7 +109,7 @@ for (const [provider, baseURL, explicitEndpoint] of [
             'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
             'data: [DONE]',
             '',
-          ].join('\n')
+          ].join('\n\n')
         );
       },
     });

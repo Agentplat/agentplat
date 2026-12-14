@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { deriveConvergenceMetricsV1 } from "../packages/mesh-sim/dist/index.js";
+import {
+  createCollectiveClosedLoopReferenceRuntimeV1,
+  createCollectiveClosedLoopReferenceScenarioV1,
+  deriveConvergenceMetricsV1,
+  runAdaptiveCollectiveClosedLoopV1,
+} from "../packages/mesh-sim/dist/index.js";
 
 const digest = (hex) => `sha256:${hex.repeat(64 / hex.length)}`;
 const stateA = digest("a");
@@ -106,6 +111,47 @@ assert.equal(resilient.agreeingParticipantCount, 2);
 assert.equal(resilient.interactionsToAgreement, 6);
 assert.equal(resilient.healOrQuiescenceEventId, "network-heal");
 
+const peerCount = 4;
+const requestedHorizon = 12;
+const diagnostic = await runAdaptiveCollectiveClosedLoopV1({
+  ...(await createCollectiveClosedLoopReferenceScenarioV1({
+    runner: "adaptive_collective",
+    peerCount,
+    runtime: await createCollectiveClosedLoopReferenceRuntimeV1(peerCount),
+  })),
+  roleObservationHorizon: requestedHorizon,
+});
+const observations = diagnostic.trace.events.filter(
+  ({ kind }) =>
+    kind === "peer.decision.accepted" || kind === "role.decision.observed",
+);
+const diagnosticHorizon = {
+  requestedHorizon,
+  decisionEvents: observations.length,
+  distinctParticipants: new Set(observations.map(({ peerId }) => peerId)).size,
+  distinctPlanningStates: new Set(
+    observations.map(({ stateDigestAfter }) => stateDigestAfter),
+  ).size,
+  distinctParticipantStates: new Set(
+    observations.map(({ peerId, stateDigestAfter }) =>
+      JSON.stringify([peerId, stateDigestAfter]),
+    ),
+  ).size,
+  logicalTimeSpanMs:
+    observations.at(-1).logicalTimeMs - observations[0].logicalTimeMs,
+  acceptedEventFraction:
+    observations.filter(({ status }) => status === "accepted").length /
+    observations.length,
+  missionRuns: 1,
+};
+assert.equal(diagnosticHorizon.decisionEvents, requestedHorizon);
+assert.equal(diagnosticHorizon.distinctParticipants, peerCount);
+assert.equal(diagnosticHorizon.distinctParticipantStates, peerCount);
+assert.ok(diagnosticHorizon.distinctPlanningStates > 0);
+assert.ok(
+  diagnosticHorizon.distinctPlanningStates < diagnosticHorizon.decisionEvents,
+);
+assert.ok(diagnosticHorizon.logicalTimeSpanMs > 0);
 process.stdout.write(
-  `${JSON.stringify({ status: "passed", nominal, resilient })}\n`,
+  `${JSON.stringify({ status: "passed", nominal, resilient, diagnosticHorizon })}\n`,
 );

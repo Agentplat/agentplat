@@ -2,9 +2,8 @@
 
 Superseded for adoption by the [reviewed clean-commit bundle](../reviews/persistent-memory-20261017.md).
 
-Status: unpublished local integration evidence. No npm publication, application
-migration or deployment occurred. AgentPlat files only; Agents Grishen files and
-its database were not modified.
+Status: unpublished local integration evidence for the AgentPlat source-preview
+cohort. The scope is limited to the integration checks recorded below.
 
 ## Exact cohort
 
@@ -15,13 +14,13 @@ its database were not modified.
 - Packages: 25, coordinated manifest version `1.1.0`, built from local source.
   These are preview bytes, not a claim of equivalence to registry `1.1.0`.
 - Tools: Node `v24.20.0`, pnpm `11.25.0`.
-- Bundle directory relative to the checkout:
-  `release-artifacts/memory-preview/2026-10-17T23-09-24.325Z-16973d7830fa`.
-- [Local receipt with per-package SHA-256/SHA-512 and input-file hashes](../../release-artifacts/memory-preview/2026-10-17T23-09-24.325Z-16973d7830fa/bundle.json).
 
-`release-artifacts` is ignored by Git. Retain or transfer this entire bundle to
-consume these exact bytes. A fresh clone does not contain it. The receipt is local
-integrity/provenance evidence, not signed release provenance.
+The original custodian holds the preview bundle and its receipt, including the
+per-package SHA-256 and SHA-512 values and input-file hashes. The receipt
+describes the local preview cohort. The reviewed bundle linked above is the
+adoption reference.
+
+The [clean-commit recipe](../reviews/persistent-memory-20261017.md#exact-reproducible-bundle) rebuilds the reviewed variant. The original local receipt requires the original inputs.
 
 ## Checks completed
 

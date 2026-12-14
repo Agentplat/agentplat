@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import semver from 'semver';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { assertPackedInternalDependencyRanges } from './packed-manifest.mjs';
@@ -24,9 +24,9 @@ if (plannerOperations) assert.equal(process.env.AGENTPLAT_POSTGRES_TEST, '1',
 if (artifactsConsumer) assert.equal(process.env.AGENTPLAT_POSTGRES_TEST, '1',
   'Artifacts consumer verification requires an isolated PostgreSQL test database');
 const targets = Object.freeze([
-  ...(plannerOperations ? ['@agentplat/framework', '@agentplat/rooms-postgres', '@agentplat/workflows-postgres', '@agentplat/workflows-rooms'] : []),
-  ...(followup ? ['@agentplat/framework', '@agentplat/events', '@agentplat/rooms-postgres'] : []),
-  ...(roomPlanner ? ['@agentplat/framework', '@agentplat/rooms-postgres', '@agentplat/workflows-postgres', '@agentplat/workflows-rooms'] : []),
+  ...(plannerOperations ? ['@agentplat/rooms-postgres', '@agentplat/workflows-postgres', '@agentplat/workflows-rooms'] : []),
+  ...(followup ? ['@agentplat/events', '@agentplat/rooms-postgres'] : []),
+  ...(roomPlanner ? ['@agentplat/rooms-postgres', '@agentplat/workflows-postgres', '@agentplat/workflows-rooms'] : []),
   ...(artifactsConsumer ? ['@agentplat/artifacts', '@agentplat/artifacts-postgres', '@agentplat/rooms', '@agentplat/rooms-postgres'] : []),
   ...(actionControl ? ['@agentplat/inference-control', '@agentplat/collective-control-postgres'] : []),
   ...(optionalJev ? ['@agentplat/assessor-typesafe'] : []),
@@ -35,6 +35,8 @@ const targets = Object.freeze([
     '@agentplat/rooms-postgres', '@agentplat/workflows-rooms',
   ] : []),
   '@agentplat/collective-runtime',
+  '@agentplat/framework',
+  '@agentplat/runtime',
   '@agentplat/audit',
 ]);
 const dependencyFields = Object.freeze([
@@ -127,12 +129,15 @@ try {
   await writeFile(
     path.join(consumerRoot, 'verify-imports.mjs'),
     [
-      'import { createCollective } from "@agentplat/collective-runtime";',
+      'import { createCollective } from "@agentplat/framework";',
+      'import { createCollective as createDirectCollective } from "@agentplat/collective-runtime";',
       'import { createMemoryAuditSink } from "@agentplat/audit";',
-      'if (typeof createCollective !== "function" || typeof createMemoryAuditSink !== "function") process.exit(1);',
+      'if (typeof createCollective !== "function" || typeof createDirectCollective !== "function" || typeof createMemoryAuditSink !== "function") process.exit(1);',
       '',
     ].join('\n'),
   );
+  const facadeContract = 'framework-collective-public-contracts.test.mts';
+  await copyFile(path.join(root, 'tests', facadeContract), path.join(consumerRoot, facadeContract));
   await writeFile(
     path.join(consumerRoot, 'tsconfig.json'),
     `${JSON.stringify(
@@ -145,7 +150,7 @@ try {
           noEmit: true,
           skipLibCheck: false,
         },
-        include: ['consumer.ts'],
+        include: ['consumer.ts', facadeContract],
       },
       null,
       2,

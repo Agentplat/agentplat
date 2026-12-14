@@ -6,18 +6,14 @@ domain, peer, and peer instance. Duplicate writes are idempotent only when
 their canonical content is identical; content address, evidence identity, and
 domain-identity conflicts fail closed.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/planning-artifacts-postgres@next
+npm install --save-exact @agentplat/planning-artifacts-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 Run `runMigrations(pool, { schema, createSchema: true })` before constructing
 `PostgresPlanningFragmentRepositoryV1` or

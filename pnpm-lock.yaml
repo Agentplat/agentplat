@@ -140,6 +140,12 @@ importers:
       '@agentplat/model':
         specifier: workspace:*
         version: link:packages/model
+      '@agentplat/model-anthropic':
+        specifier: workspace:*
+        version: link:packages/model-anthropic
+      '@agentplat/model-gemini':
+        specifier: workspace:*
+        version: link:packages/model-gemini
       '@agentplat/model-openai-compatible':
         specifier: workspace:*
         version: link:packages/model-openai-compatible
@@ -206,6 +212,12 @@ importers:
       '@babel/parser':
         specifier: 7.29.9
         version: 7.29.9
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       pg:
         specifier: ^8.23.0
         version: 8.23.0
@@ -405,15 +417,6 @@ importers:
       '@agentplat/mesh':
         specifier: workspace:^
         version: link:../mesh
-      '@agentplat/mesh-protocol':
-        specifier: workspace:^
-        version: link:../mesh-protocol
-      '@agentplat/rooms':
-        specifier: workspace:^
-        version: link:../rooms
-      '@agentplat/trust':
-        specifier: workspace:^
-        version: link:../trust
 
   packages/collective-control-postgres:
     dependencies:
@@ -586,6 +589,10 @@ importers:
       '@agentplat/trust':
         specifier: workspace:^
         version: link:../trust
+    devDependencies:
+      '@agentplat/core':
+        specifier: workspace:^
+        version: link:../core
 
   packages/collective-quorum-postgres:
     dependencies:
@@ -1073,6 +1080,12 @@ importers:
       '@agentplat/events':
         specifier: workspace:^
         version: link:../events
+      '@agentplat/memory':
+        specifier: workspace:^
+        version: link:../memory
+      '@agentplat/model':
+        specifier: workspace:^
+        version: link:../model
       '@agentplat/runtime':
         specifier: workspace:^
         version: link:../runtime
@@ -1159,19 +1172,16 @@ importers:
       '@agentplat/rooms':
         specifier: workspace:^
         version: link:../rooms
-      '@temporalio/worker':
-        specifier: ^1.24.0
-        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
       '@temporalio/workflow':
         specifier: ^1.24.0
         version: 1.24.0
-      source-map:
-        specifier: ^0.8.0
-        version: 0.8.0
     devDependencies:
       '@temporalio/client':
         specifier: ^1.24.0
         version: 1.24.0
+      '@temporalio/worker':
+        specifier: ^1.24.0
+        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
 
   packages/runner:
     devDependencies:
@@ -1297,9 +1307,6 @@ importers:
 
   packages/workflows-conformance:
     dependencies:
-      '@agentplat/core':
-        specifier: workspace:^
-        version: link:../core
       '@agentplat/workflows':
         specifier: workspace:^
         version: link:../workflows
@@ -1355,15 +1362,9 @@ importers:
       '@agentplat/workflows':
         specifier: workspace:^
         version: link:../workflows
-      '@temporalio/worker':
-        specifier: ^1.24.0
-        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
       '@temporalio/workflow':
         specifier: ^1.24.0
         version: 1.24.0
-      source-map:
-        specifier: ^0.8.0
-        version: 0.8.0
     devDependencies:
       '@agentplat/workflows-conformance':
         specifier: workspace:*
@@ -1371,6 +1372,9 @@ importers:
       '@temporalio/client':
         specifier: ^1.24.0
         version: 1.24.0
+      '@temporalio/worker':
+        specifier: ^1.24.0
+        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
 
 packages:
 
@@ -3026,10 +3030,6 @@ packages:
 
   source-map@0.7.6:
     resolution: {integrity: sha512-i5uvt8C3ikiWeNZSVZNWcfZPItFQOsYTUAOkcUPGd8DqDy1uOUikjt5dG+uRlwyvR108Fb9DOd4GvXfT0N2/uQ==}
-    engines: {node: '>= 12'}
-
-  source-map@0.8.0:
-    resolution: {integrity: sha512-d8EqvL+k/SOXCreS/SUzg2ciyHqBBLcN/yuRjFsbvVhHTE2pgei7oAhmPM7kWFbkX6OSMQfUq4KbkF3au9lhYQ==}
     engines: {node: '>= 12'}
 
   split2@4.2.0:
@@ -4829,8 +4829,6 @@ snapshots:
   source-map@0.6.1: {}
 
   source-map@0.7.6: {}
-
-  source-map@0.8.0: {}
 
   split2@4.2.0: {}
 

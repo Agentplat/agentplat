@@ -5,18 +5,25 @@ remain authoritative for definitions, process/task state, signals, outcomes,
 idempotency and execution authority. Temporal supplies wakeups, activity retry,
 durable timers and history rollover.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/workflows-temporal@next
+npm install --save-exact @agentplat/workflows-temporal@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
+
+In a process that sends wakeups, declare `@temporalio/client` if the process
+creates the Temporal client. In a process that builds workflow bundles or
+runs a worker, declare `@temporalio/worker` directly:
+
+```sh
+npm install @temporalio/worker@^1.24.0
+```
+
+Use the same Temporal SDK version for the client, worker and workflow
+packages. The worker SDK supplies its own source-map dependencies.
 
 `TemporalProcessRunnerV1` commits `start`, `signal` and `cancel` through an
 injected authoritative runner before calling Temporal `signalWithStart`.

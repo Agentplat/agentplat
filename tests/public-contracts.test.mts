@@ -13,6 +13,9 @@ import type {
 } from '@agentplat/framework';
 import type { ParseAgentSseOptions } from '@agentplat/streaming';
 import type { SessionStreamController } from '@agentplat/framework/browser';
+import { createSessionSharedBudgetV1 } from '@agentplat/rooms';
+import type { SharedBudgetPrincipalV1, SharedBudgetServiceV1 } from '@agentplat/rooms';
+import type { SessionAttemptBudget } from '@agentplat/sessions';
 
 // This file is compiled, not executed. It protects facade-only consumer imports
 // and discriminated payload narrowing across the serialized SSE boundary.
@@ -22,14 +25,31 @@ function consumeSessionEnvelope(
   if (envelope.type === 'token') {
     const content: string = envelope.content;
     const speakerId: string = envelope.payload.speaker.id;
+    const attemptId: string | undefined = envelope.payload.attemptId;
     void content;
     void speakerId;
+    void attemptId;
   }
   if (envelope.type === 'session_completed') {
     const totalTokens: number = envelope.payload.usage.totalTokens;
     void totalTokens;
   }
 }
+
+function attachAttemptBudget(
+  service: SharedBudgetServiceV1<SharedBudgetPrincipalV1>,
+  principal: SharedBudgetPrincipalV1,
+): SessionAttemptBudget {
+  return createSessionSharedBudgetV1({
+    service,
+    context: () => principal,
+    accountId: 'account',
+    category: 'inference',
+    maximumMicros: () => 10,
+    price: () => ({ inputMicrosPerMillion: 1, outputMicrosPerMillion: 10 }),
+  });
+}
+void attachAttemptBudget;
 
 function consumeRuntimeEnvelope(
   envelope: AgentSseEnvelope<AgentStreamEvent>
