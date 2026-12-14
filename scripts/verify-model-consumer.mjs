@@ -17,6 +17,7 @@ const records = new Map(
 );
 const required = new Set([
   "@agentplat/model",
+  "@agentplat/rooms",
   "@agentplat/runtime",
   "@agentplat/model-openai-compatible",
   "@agentplat/model-anthropic",
