@@ -49,7 +49,7 @@ const pool = createPostgresPool();
 try {
   const options = { schema, createSchema: true };
   assert.equal((await migrateRooms(pool, options)).currentVersion, 21);
-  assert.equal((await migrateWorkflows(pool, { schema, createSchema: false })).currentVersion, 1);
+  assert.equal((await migrateWorkflows(pool, { schema, createSchema: false })).currentVersion, 2);
   // Reopening both ledgers must preserve the coordinated schema and require no new migration.
   await migrateRooms(pool, { schema, createSchema: false });
   await migrateWorkflows(pool, { schema, createSchema: false });
@@ -161,7 +161,7 @@ try {
     ),
   );
   console.log(
-    'Room Planner package consumer passed public APIs, Rooms 020/workflows 001, native threads, idempotent intake, scoped persistence and workflow receipt recovery.',
+    'Room Planner package consumer passed public APIs, Rooms 021/workflows 002, native threads, idempotent intake, scoped persistence and workflow receipt recovery.',
   );
 } finally {
   await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
