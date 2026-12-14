@@ -43,6 +43,10 @@ install a particular workflow engine or work-management provider.
   automatic coordination is enabled.
 - Projectors and external providers must be replay-safe and idempotent because
   a crash may occur after an effect and before a local checkpoint.
+- Scope-aware checkpoints rebuild from retained events using stable effect
+  identities. PostgreSQL allocates the stream sequence under a transaction
+  lock for each Room. Scope discovery keeps independent, durable positions for
+  each projector and rotates pending Rooms after selection.
 - PostgreSQL upgrades require the ordered migrations documented in
   `docs/agent-rooms-postgres-migration.md`.
 - New workflow or work-management providers belong in optional adapter packages

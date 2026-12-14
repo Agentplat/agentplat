@@ -102,7 +102,10 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
   async append(
     input: Parameters<CollectiveSyncRepositoryV1["append"]>[0],
   ): Promise<CollectiveSyncAppendResultV1> {
-    const records: CollectiveSyncRecordV1[] = [];
+    const records: {
+      record: CollectiveSyncRecordV1;
+      canonicalBytes: number;
+    }[] = [];
     for (const candidate of input.records) {
       const record = await verifyCollectiveSyncRecordV1(candidate);
       if (
@@ -113,83 +116,135 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
         record.syncDomain !== input.syncDomain
       )
         throw new TypeError("invalid_sync_record_scope");
-      records.push(record);
+      const canonical = canonicalizeMeshJsonBytes(record);
+      if (!canonical.ok) throw new Error("sync_record_not_canonical");
+      records.push({ record, canonicalBytes: canonical.value.byteLength });
     }
+    const scope = [...this.#scope, input.syncDomain];
+    const streams = [
+      ...new Set(records.map(({ record }) => record.streamId)),
+    ].sort();
     const outcome = await this.#transaction(async (client) => {
-      const accepted: string[] = [];
-      const duplicate: string[] = [];
-      for (const record of records) {
+      const heads = new Map<
+        string,
+        { sequence: number; digest: string | null }
+      >();
+      for (const streamId of streams) {
+        // Insertion can also acquire a lock for a previously unseen stream.
+        // Acquire both kinds in the same order before touching any records.
         await client.query(
           `INSERT INTO ${this.#prefix}collective_sync_stream_heads
             (tenant_id, mesh_id, peer_id, instance_id, policy_domain_id,
              sync_domain, stream_id, head_sequence, head_digest)
            VALUES ($1, $2, $3, $4, $5, $6, $7, 0, NULL)
            ON CONFLICT DO NOTHING`,
-          [...this.#scope, input.syncDomain, record.streamId],
+          [...scope, streamId],
         );
-        const headResult = await client.query<HeadRow>(
+        const result = await client.query<HeadRow>(
           `SELECT stream_id, head_sequence, head_digest
              FROM ${this.#prefix}collective_sync_stream_heads
             WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
               AND instance_id = $4 AND policy_domain_id = $5 AND sync_domain = $6
               AND stream_id = $7
             FOR UPDATE`,
-          [...this.#scope, input.syncDomain, record.streamId],
+          [...scope, streamId],
         );
-        const head = headResult.rows[0];
+        const head = result.rows[0];
         if (!head) throw new Error("sync_head_missing");
-        const existing = await client.query<{ record_digest: string }>(
-          `SELECT record_digest
-             FROM ${this.#prefix}collective_sync_records
-            WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
-              AND instance_id = $4 AND policy_domain_id = $5 AND sync_domain = $6
-              AND stream_id = $7 AND sequence = $8`,
-          [...this.#scope, input.syncDomain, record.streamId, record.sequence],
+        heads.set(streamId, {
+          sequence: integer(head.head_sequence, "sync_head_sequence"),
+          digest: head.head_digest,
+        });
+      }
+      const known = new Map(
+        streams.map((streamId) => [streamId, new Map<number, string>()]),
+      );
+      const historical = records.filter(
+        ({ record }) => record.sequence <= heads.get(record.streamId)!.sequence,
+      );
+      if (historical.length > 0) {
+        const result = await client.query<{
+          stream_id: string;
+          sequence: string | number;
+          record_digest: string;
+        }>(
+          `SELECT record.stream_id, record.sequence, record.record_digest
+             FROM unnest($7::text[], $8::bigint[]) AS requested(stream_id, sequence)
+             JOIN ${this.#prefix}collective_sync_records record
+               ON record.tenant_id = $1 AND record.mesh_id = $2 AND record.peer_id = $3
+              AND record.instance_id = $4 AND record.policy_domain_id = $5
+              AND record.sync_domain = $6
+              AND record.stream_id = requested.stream_id AND record.sequence = requested.sequence`,
+          [
+            ...scope,
+            historical.map(({ record }) => record.streamId),
+            historical.map(({ record }) => record.sequence),
+          ],
         );
-        if (existing.rows[0]) {
-          if (existing.rows[0].record_digest !== record.recordDigest)
+        for (const row of result.rows)
+          known
+            .get(row.stream_id)!
+            .set(
+              integer(row.sequence, "sync_record_sequence"),
+              row.record_digest,
+            );
+      }
+      const pending: typeof records = [];
+      const duplicate: string[] = [];
+      const changed = new Set<string>();
+      // Keep the original input order for validation and receipt digests.
+      for (const entry of records) {
+        const { record } = entry;
+        const head = heads.get(record.streamId)!;
+        const digests = known.get(record.streamId)!;
+        if (record.sequence <= head.sequence) {
+          if (digests.get(record.sequence) !== record.recordDigest)
             throw new Error("sync_stream_fork");
           duplicate.push(record.recordDigest);
           continue;
         }
-        const headSequence = integer(head.head_sequence, "sync_head_sequence");
         if (
-          record.sequence !== headSequence + 1 ||
-          record.predecessorDigest !== head.head_digest
+          record.sequence !== head.sequence + 1 ||
+          record.predecessorDigest !== head.digest
         )
           throw new Error("sync_predecessor_missing_or_conflicting");
+        head.sequence = record.sequence;
+        head.digest = record.recordDigest;
+        digests.set(record.sequence, record.recordDigest);
+        pending.push(entry);
+        changed.add(record.streamId);
+      }
+      if (pending.length > 0) {
         await client.query(
           `INSERT INTO ${this.#prefix}collective_sync_records
-            (tenant_id, mesh_id, peer_id, instance_id, policy_domain_id,
-             sync_domain, stream_id, sequence, predecessor_digest, record_digest, record)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
-          [
-            ...this.#scope,
-            input.syncDomain,
-            record.streamId,
-            record.sequence,
-            record.predecessorDigest,
-            record.recordDigest,
-            JSON.stringify(record),
-          ],
+            (tenant_id, mesh_id, peer_id, instance_id, policy_domain_id, sync_domain,
+             stream_id, sequence, predecessor_digest, record_digest, record, canonical_bytes)
+           SELECT $1, $2, $3, $4, $5, $6, batch.record->>'streamId',
+                  (batch.record->>'sequence')::bigint, batch.record->>'predecessorDigest',
+                  batch.record->>'recordDigest', batch.record, batch."canonicalBytes"
+             FROM jsonb_to_recordset($7::jsonb) AS batch(record jsonb, "canonicalBytes" integer)`,
+          [...scope, JSON.stringify(pending)],
         );
         await client.query(
-          `UPDATE ${this.#prefix}collective_sync_stream_heads
-              SET head_sequence = $8, head_digest = $9, updated_at = transaction_timestamp()
-            WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
-              AND instance_id = $4 AND policy_domain_id = $5 AND sync_domain = $6
-              AND stream_id = $7`,
+          `UPDATE ${this.#prefix}collective_sync_stream_heads AS head
+              SET head_sequence = next.sequence, head_digest = next.digest,
+                  updated_at = transaction_timestamp()
+             FROM unnest($7::text[], $8::bigint[], $9::text[]) AS next(stream_id, sequence, digest)
+            WHERE head.tenant_id = $1 AND head.mesh_id = $2 AND head.peer_id = $3
+              AND head.instance_id = $4 AND head.policy_domain_id = $5
+              AND head.sync_domain = $6 AND head.stream_id = next.stream_id`,
           [
-            ...this.#scope,
-            input.syncDomain,
-            record.streamId,
-            record.sequence,
-            record.recordDigest,
+            ...scope,
+            [...changed],
+            [...changed].map((stream) => heads.get(stream)!.sequence),
+            [...changed].map((stream) => heads.get(stream)!.digest),
           ],
         );
-        accepted.push(record.recordDigest);
       }
-      return { accepted, duplicate };
+      return {
+        accepted: pending.map(({ record }) => record.recordDigest),
+        duplicate,
+      };
     });
     return Object.freeze({
       acceptedRecordDigests: Object.freeze(outcome.accepted),
@@ -202,7 +257,6 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
     input: Parameters<CollectiveSyncRepositoryV1["readAfter"]>[0],
   ): Promise<CollectiveSyncChunkReadV1> {
     bounds(input.maximumRecords, input.maximumBytes);
-    const cursorsJson = JSON.stringify(input.cursors);
     const conflicts = await this.pool.query<{ stream_id: string }>(
       `WITH cursors AS (
        SELECT * FROM jsonb_to_recordset($7::jsonb)
@@ -217,24 +271,61 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
           AND record.sequence = cursor.sequence
         WHERE cursor.sequence > 0 AND record.record_digest IS DISTINCT FROM cursor."headDigest"
         LIMIT 1`,
-      [...this.#scope, input.syncDomain, cursorsJson],
+      [
+        ...this.#scope,
+        input.syncDomain,
+        JSON.stringify([...input.cursors, ...(input.through ?? [])]),
+      ],
     );
     if (conflicts.rows.length > 0) throw new Error("sync_cursor_conflict");
-    const result = await this.pool.query<{ record: unknown }>(
+    const result = await this.pool.query<{
+      record: unknown;
+      candidate_count: number;
+    }>(
       `WITH cursors AS (
          SELECT * FROM jsonb_to_recordset($7::jsonb)
-           AS cursor("streamId" text, sequence bigint, "headDigest" text)
+           AS cursor("streamId" text, sequence bigint)
+       ), limits AS (
+         SELECT * FROM jsonb_to_recordset(COALESCE($8::jsonb, '[]'::jsonb))
+           AS bound("streamId" text, sequence bigint)
+       ), candidates AS MATERIALIZED (
+         SELECT record.stream_id, record.sequence, record.canonical_bytes
+           FROM ${this.#prefix}collective_sync_records record
+           LEFT JOIN cursors cursor ON cursor."streamId" = record.stream_id
+           LEFT JOIN limits bound ON bound."streamId" = record.stream_id
+          WHERE record.tenant_id = $1 AND record.mesh_id = $2 AND record.peer_id = $3
+            AND record.instance_id = $4 AND record.policy_domain_id = $5
+            AND record.sync_domain = $6
+            AND record.sequence > COALESCE(cursor.sequence, 0)
+            AND ($8::jsonb IS NULL OR record.sequence <= bound.sequence)
+          ORDER BY record.stream_id, record.sequence
+          LIMIT ($9::integer + 1)
+       ), sized AS (
+         SELECT *,
+                row_number() OVER (ORDER BY stream_id, sequence) AS position,
+                count(*) OVER ()::integer AS candidate_count,
+                sum(COALESCE(canonical_bytes, $10::integer + 1))
+                  OVER (ORDER BY stream_id, sequence) AS running_bytes
+           FROM candidates
        )
-       SELECT record.record
-         FROM ${this.#prefix}collective_sync_records record
-         LEFT JOIN cursors cursor ON cursor."streamId" = record.stream_id
-        WHERE record.tenant_id = $1 AND record.mesh_id = $2 AND record.peer_id = $3
+       SELECT record.record, sized.candidate_count
+         FROM sized
+         JOIN ${this.#prefix}collective_sync_records record
+           ON record.tenant_id = $1 AND record.mesh_id = $2 AND record.peer_id = $3
           AND record.instance_id = $4 AND record.policy_domain_id = $5
-          AND record.sync_domain = $6
-          AND record.sequence > COALESCE(cursor.sequence, 0)
-        ORDER BY record.stream_id, record.sequence
-        LIMIT $8`,
-      [...this.#scope, input.syncDomain, cursorsJson, input.maximumRecords + 1],
+          AND record.sync_domain = $6 AND record.stream_id = sized.stream_id
+          AND record.sequence = sized.sequence
+        WHERE sized.position = 1
+           OR (sized.position <= $9 AND sized.running_bytes <= $10)
+        ORDER BY sized.position`,
+      [
+        ...this.#scope,
+        input.syncDomain,
+        JSON.stringify(input.cursors),
+        input.through ? JSON.stringify(input.through) : null,
+        input.maximumRecords,
+        input.maximumBytes,
+      ],
     );
     const records: CollectiveSyncRecordV1[] = [];
     let bytes = 0;
@@ -269,11 +360,9 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
     return Object.freeze({
       records: Object.freeze(records),
       nextCursors: Object.freeze(
-        [...next.values()].sort((left, right) =>
-          left.streamId.localeCompare(right.streamId),
-        ),
+        [...next.keys()].sort().map((streamId) => next.get(streamId)!),
       ),
-      hasMore: records.length < result.rows.length,
+      hasMore: records.length < (result.rows[0]?.candidate_count ?? 0),
     });
   }
 
@@ -300,7 +389,10 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
     return record;
   }
 
-  async saveSession(session: CollectiveSyncSessionV1): Promise<void> {
+  async saveSession(
+    session: CollectiveSyncSessionV1,
+    expectedUpdatedAtLogicalMs?: number | null,
+  ): Promise<void> {
     const valid = validateCollectiveSyncSessionV1(session);
     if (!valid) throw new TypeError("invalid_sync_session");
     const result = await this.pool.query(
@@ -308,7 +400,14 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
         (tenant_id, mesh_id, peer_id, instance_id, policy_domain_id, session_id,
          sync_domain, membership_epoch, membership_configuration_digest,
          updated_at_logical_ms, status, session)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+       SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb
+       WHERE $14::bigint IS NULL OR EXISTS (
+         SELECT 1 FROM ${this.#prefix}collective_sync_sessions existing
+          WHERE existing.tenant_id = $1 AND existing.mesh_id = $2
+            AND existing.peer_id = $3 AND existing.instance_id = $4
+            AND existing.policy_domain_id = $5 AND existing.session_id = $6
+            AND existing.updated_at_logical_ms = $14
+       )
        ON CONFLICT (tenant_id, mesh_id, peer_id, instance_id, policy_domain_id, session_id)
        DO UPDATE SET updated_at_logical_ms = EXCLUDED.updated_at_logical_ms,
                      status = EXCLUDED.status, session = EXCLUDED.session,
@@ -316,6 +415,7 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
        WHERE collective_sync_sessions.sync_domain = EXCLUDED.sync_domain
          AND collective_sync_sessions.membership_epoch = EXCLUDED.membership_epoch
          AND collective_sync_sessions.membership_configuration_digest = EXCLUDED.membership_configuration_digest
+         AND (NOT $13::boolean OR collective_sync_sessions.updated_at_logical_ms = $14)
          AND (collective_sync_sessions.updated_at_logical_ms < EXCLUDED.updated_at_logical_ms
               OR (collective_sync_sessions.updated_at_logical_ms = EXCLUDED.updated_at_logical_ms
                   AND collective_sync_sessions.session = EXCLUDED.session))`,
@@ -328,6 +428,8 @@ export class PostgresCollectiveSyncRepositoryV1 implements CollectiveSyncReposit
         valid.updatedAtLogicalMs,
         valid.status,
         JSON.stringify(valid),
+        expectedUpdatedAtLogicalMs !== undefined,
+        expectedUpdatedAtLogicalMs ?? null,
       ],
     );
     if ((result.rowCount ?? 0) === 0)

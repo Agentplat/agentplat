@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import {
+  loadRoomMigrations,
+  roomMigrationLedgers,
+  roomMigrationVersion,
+} from "./migration-inventory.js";
 import { AgentPlatError } from "@agentplat/core";
 import {
   evidenceReceiptFollowsV1,
@@ -304,30 +308,10 @@ export class PostgresIncrementalEvidenceStoreV1 implements IncrementalEvidenceSt
     );
   }
 }
-const applicationId = "@agentplat/incremental-evidence";
-async function migrations() {
-  return [
-    {
-      version: 1,
-      name: "001_incremental_evidence",
-      destructiveDown: true,
-      up: await readFile(
-        new URL(
-          "../migrations/incremental-evidence/001_incremental_evidence.up.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-      down: await readFile(
-        new URL(
-          "../migrations/incremental-evidence/001_incremental_evidence.down.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    },
-  ];
-}
+const ledger = roomMigrationLedgers["incremental-evidence"];
+const { applicationId } = ledger;
+const currentMigrationVersion = roomMigrationVersion(ledger.entries.at(-1)!);
+
 export async function runIncrementalEvidenceMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
@@ -335,7 +319,7 @@ export async function runIncrementalEvidenceMigrations(
   return runPostgresMigrations(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export async function getIncrementalEvidenceMigrationStatus(
@@ -345,13 +329,13 @@ export async function getIncrementalEvidenceMigrationStatus(
   return getPostgresMigrationStatus(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export function incrementalEvidenceRollbackConfirmation(
   schema = defaultPostgresSchema,
 ) {
-  return postgresRollbackConfirmation(applicationId, schema, 1);
+  return postgresRollbackConfirmation(applicationId, schema, currentMigrationVersion);
 }
 export async function rollbackIncrementalEvidenceMigrations(
   pool: Pool,
@@ -366,6 +350,6 @@ export async function rollbackIncrementalEvidenceMigrations(
     applicationId,
     ...options,
     createSchema: false,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }

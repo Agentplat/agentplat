@@ -4,16 +4,18 @@ import type {
   DescribeProcessInputV1,
   ProcessOperationResultV1,
   ProcessRunV1,
-  ProcessRunnerV1,
+  RunnableProcessCursorV1,
   SignalProcessInputV1,
   StartProcessInputV1,
   WorkflowStoreV1,
 } from "@agentplat/workflows";
 
 import type {
+  TemporalActivityRetryProfileV1,
   TemporalProcessCycleResultV1,
   TemporalWorkflowActivitiesV1,
 } from "./contracts.js";
+import { activityOptions } from "./activity-profile.js";
 import {
   governedProcessWorkflowV1,
   notifyWorkflowProcessV1,
@@ -39,6 +41,8 @@ export interface TemporalWorkflowNotifierOptionsV1 {
   readonly taskQueue: string;
   readonly rolloverAfterCycles?: number;
   readonly maximumTransitionsPerCycle?: number;
+  /** Applies when signal-with-start creates a new workflow execution. */
+  readonly activityRetryProfile?: TemporalActivityRetryProfileV1;
   readonly workflowId?: (input: {
     readonly tenantId: string;
     readonly runId: string;
@@ -47,6 +51,8 @@ export interface TemporalWorkflowNotifierOptionsV1 {
 
 /** Temporal wakeup client; it never reads or writes canonical process state. */
 export class TemporalWorkflowNotifierV1 {
+  readonly #activityRetryProfile: TemporalActivityRetryProfileV1 | undefined;
+
   constructor(readonly options: TemporalWorkflowNotifierOptionsV1) {
     required(options?.taskQueue, "taskQueue");
     if (options.rolloverAfterCycles !== undefined)
@@ -61,6 +67,8 @@ export class TemporalWorkflowNotifierV1 {
         "maximumTransitionsPerCycle",
         10_000,
       );
+    activityOptions(options.activityRetryProfile);
+    this.#activityRetryProfile = structuredClone(options.activityRetryProfile);
   }
 
   async notify(input: {
@@ -84,6 +92,9 @@ export class TemporalWorkflowNotifierV1 {
             tenantId: input.tenantId,
             runId: input.runId,
             expectedRevision: input.expectedRevision,
+            ...(this.#activityRetryProfile !== undefined
+              ? { activityRetryProfile: this.#activityRetryProfile }
+              : {}),
             ...(this.options.rolloverAfterCycles !== undefined
               ? { rolloverAfterCycles: this.options.rolloverAfterCycles }
               : {}),
@@ -149,7 +160,10 @@ export class TemporalProcessRunnerV1 implements AdvancingProcessRunnerV1 {
 /** Bounded recovery for mutations committed before a notification failure. */
 export class TemporalWorkflowReconcilerV1 {
   constructor(
-    readonly store: Pick<WorkflowStoreV1, "listRunnableProcessRuns">,
+    readonly store: Pick<
+      WorkflowStoreV1,
+      "listRunnableProcessRuns" | "listRunnableProcessPage"
+    >,
     readonly notifier: TemporalWorkflowNotifierV1,
   ) {}
 
@@ -157,18 +171,33 @@ export class TemporalWorkflowReconcilerV1 {
     input: {
       readonly tenantId?: string;
       readonly limit?: number;
+      /** Resume the same sweep using the cursor returned by the preceding call. */
+      readonly cursor?: RunnableProcessCursorV1;
     } = {},
   ): Promise<{
     readonly inspected: number;
     readonly notifiedRunIds: readonly string[];
     readonly failedRunIds: readonly string[];
+    /** Null at the end of a sweep. Older stores omit this field. */
+    readonly nextCursor?: RunnableProcessCursorV1 | null;
   }> {
     const limit = input.limit ?? 100;
     positiveLimit(limit, "limit", 1_000);
-    const runs = await this.store.listRunnableProcessRuns({
+    if (input.cursor && !this.store.listRunnableProcessPage)
+      throw new TypeError(
+        "temporal_workflow_reconciliation_cursor_unsupported",
+      );
+    const page = await this.store.listRunnableProcessPage?.({
       tenantId: input.tenantId,
       limit,
+      cursor: input.cursor,
     });
+    const runs =
+      page?.runs ??
+      (await this.store.listRunnableProcessRuns({
+        tenantId: input.tenantId,
+        limit,
+      }));
     const notifiedRunIds: string[] = [];
     const failedRunIds: string[] = [];
     for (const run of runs)
@@ -186,6 +215,7 @@ export class TemporalWorkflowReconcilerV1 {
       inspected: runs.length,
       notifiedRunIds: Object.freeze(notifiedRunIds),
       failedRunIds: Object.freeze(failedRunIds),
+      ...(page ? { nextCursor: page.nextCursor } : {}),
     });
   }
 }

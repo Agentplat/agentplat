@@ -21,15 +21,22 @@
     "demo:controls": "node scripts/protected-action-demo.mjs"
   },
   "dependencies": {
+    "@agentplat/assessor-typesafe": "link:../../packages/assessor-typesafe",
     "@agentplat/events": "link:../../packages/events",
+    "@agentplat/model-openai-compatible": "link:../../packages/model-openai-compatible",
     "@agentplat/rooms": "link:../../packages/rooms",
     "@agentplat/rooms-api": "link:../../packages/rooms-api",
     "@agentplat/rooms-postgres": "link:../../packages/rooms-postgres",
     "@agentplat/runtime": "link:../../packages/runtime",
     "@agentplat/runtime-mock": "link:../../packages/runtime-mock",
-    "@agentplat/assessor-typesafe": "link:../../packages/assessor-typesafe",
+    "@agentplat/tools": "link:../../packages/tools",
     "@hono/node-server": "^2.1.1",
-    "hono": "^4.13.5",
-    "@agentplat/model-openai-compatible": "link:../../packages/model-openai-compatible"
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.302.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-metrics": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "hono": "^4.13.5"
   }
 }

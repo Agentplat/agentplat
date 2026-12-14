@@ -1,12 +1,18 @@
 import type { JsonObject } from "@agentplat/core";
 import {
+  InMemoryProcessRunnerV1,
   WorkflowValidationErrorV1,
-  digestWorkflowJsonV1,
   type GateProviderPortV1,
   type ProcessGateRequestV1,
   type ProcessGateResultV1,
   type ProcessRunnerV1,
+  type ProcessSignalV1,
+  type WorkflowStoreV1,
 } from "@agentplat/workflows";
+import {
+  agentRoomProjectionId,
+  projectAgentRoomScopePage,
+} from "@agentplat/rooms";
 import type {
   AgentRoomOperationalEvent,
   AgentRoomOperationalEventReader,
@@ -154,18 +160,45 @@ export interface WorkflowRoomGateProjectorOptionsV1 {
   readonly checkpoints: AgentRoomProjectionCheckpointStore;
   readonly rooms: Pick<RoomService, "getRoomState">;
   readonly runner: ProcessRunnerV1;
+  /**
+   * Authoritative signal and operation records for a custom runner. A retained
+   * receipt must mean the signal call's work is complete. The built-in runner
+   * exposes these records through its store.
+   */
+  readonly signalReceipts?: Pick<
+    WorkflowStoreV1,
+    "getOperation" | "listSignals"
+  >;
 }
+
+const gateProjectionName = "workflow-room-gates";
+
+const approvalEventStatuses: ReadonlyMap<string, Approval["status"]> = new Map([
+  ["approval_requested", "requested"],
+  ["approval_granted", "approved"],
+  ["approval_rejected", "rejected"],
+  ["approval_needs_revision", "needs_revision"],
+  ["approval_expired", "expired"],
+]);
 
 /** Projects Room decisions into idempotent wakeups, never into authority. */
 export class WorkflowRoomGateProjectorV1 {
-  constructor(readonly options: WorkflowRoomGateProjectorOptionsV1) {}
+  readonly #signalReceipts: WorkflowRoomGateProjectorOptionsV1["signalReceipts"];
+
+  constructor(readonly options: WorkflowRoomGateProjectorOptionsV1) {
+    this.#signalReceipts =
+      options.signalReceipts ??
+      (options.runner instanceof InMemoryProcessRunnerV1
+        ? options.runner.store
+        : undefined);
+  }
 
   async project(input: {
     readonly tenantId: string;
     readonly roomId: string;
     readonly limit?: number;
   }): Promise<{ readonly projected: number; readonly sequence: number }> {
-    const projectionId = `workflow-room-gates:${input.tenantId}:${input.roomId}`;
+    const projectionId = agentRoomProjectionId(gateProjectionName, input);
     let sequence = await this.options.checkpoints.load(projectionId);
     const events = await this.options.events.listAfter({
       tenantId: input.tenantId,
@@ -189,58 +222,120 @@ export class WorkflowRoomGateProjectorV1 {
   }
 
   async projectAll(limit = 1_000): Promise<readonly unknown[]> {
-    if (!this.options.events.listScopes)
+    if (
+      !this.options.events.listScopes &&
+      !this.options.checkpoints.discoverPendingScopes
+    )
       fail("room_gate_scope_discovery_unavailable");
-    const results = [];
-    for (const scope of await this.options.events.listScopes(limit))
-      results.push(await this.project(scope));
-    return Object.freeze(results);
+    return Object.freeze(
+      await projectAgentRoomScopePage({
+        reader: this.options.events,
+        checkpoints: this.options.checkpoints,
+        projectionName: gateProjectionName,
+        limit,
+        project: (scope) => this.project(scope),
+      }),
+    );
   }
 
   async #projectEvent(event: AgentRoomOperationalEvent): Promise<void> {
     if (event.source !== "events") return;
+    const approvalStatus = approvalEventStatuses.get(event.eventType);
+    if (!approvalStatus && event.eventType !== "artifact_updated") return;
+    if (
+      approvalStatus &&
+      typeof event.payload.approvalId === "string" &&
+      !parseWorkflowRoomApprovalIdV1(event.payload.approvalId)
+    )
+      return;
     const state = await this.options.rooms.getRoomState(
       event.tenantId,
       event.roomId,
     );
-    const approvals = approvalsForEvent(event, state);
+    const approvals = approvalsForEvent(event, state, approvalStatus);
     for (const approval of approvals) {
       const parsed = parseWorkflowRoomApprovalIdV1(approval.id);
       if (!parsed) continue;
       if (approval.roomId !== event.roomId)
         fail("room_gate_event_room_mismatch");
-      const run = await this.options.runner.describe({
-        tenantId: event.tenantId,
-        runId: parsed.runId,
-      });
+      const scope = { tenantId: event.tenantId, runId: parsed.runId };
+      const identity = `room-event:${event.sourceId}:${approval.id}`;
+      const retained = await this.#retainedSignal(scope, identity);
+      const payload = {
+        roomId: approval.roomId,
+        approvalId: approval.id,
+        status: approvalStatus ?? "needs_revision",
+        targetId: approval.targetId,
+        targetVersion: approval.targetVersion ?? null,
+      };
+      const signal = {
+        signalId: identity,
+        signalType: "agentplat.room.approval.changed",
+        correlationKey: parsed.stageId,
+        payload,
+        sourceType: "agentplat.room.operational-event",
+        sourceId: event.sourceId,
+        sourceRevision: event.sequence,
+        receivedAt: event.occurredAt,
+      };
+      function assertSignalBinding(stored: ProcessSignalV1) {
+        if (
+          stored.tenantId !== scope.tenantId ||
+          stored.runId !== scope.runId ||
+          stored.signalId !== signal.signalId ||
+          stored.signalType !== signal.signalType ||
+          stored.correlationKey !== signal.correlationKey ||
+          stored.sourceType !== signal.sourceType ||
+          stored.sourceId !== signal.sourceId ||
+          stored.sourceRevision !== signal.sourceRevision ||
+          stored.receivedAt !== signal.receivedAt ||
+          stored.payload?.roomId !== payload.roomId ||
+          stored.payload?.approvalId !== payload.approvalId ||
+          stored.payload?.targetId !== payload.targetId ||
+          stored.payload?.targetVersion !== payload.targetVersion
+        )
+          fail("room_gate_signal_binding_mismatch");
+      }
+      if (retained.signal) assertSignalBinding(retained.signal);
+      if (retained.applied) continue;
+      const run = await this.options.runner.describe(scope);
       if (!run) continue;
       const logicalTime =
         event.occurredAt >= run.updatedAt ? event.occurredAt : run.updatedAt;
-      const identity = `room-event:${event.sourceId}:${approval.id}`;
-      await this.options.runner.signal({
-        tenantId: event.tenantId,
-        runId: parsed.runId,
-        operationId: identity,
-        idempotencyKey: identity,
-        logicalTime,
-        signal: {
-          signalId: identity,
-          signalType: "agentplat.room.approval.changed",
-          correlationKey: parsed.stageId,
-          payload: {
-            roomId: approval.roomId,
-            approvalId: approval.id,
-            status: approval.status,
-            targetId: approval.targetId,
-            targetVersion: approval.targetVersion ?? null,
-          },
-          sourceType: "agentplat.room.operational-event",
-          sourceId: event.sourceId,
-          sourceRevision: event.sequence,
-          receivedAt: event.occurredAt,
-        },
-      });
+      try {
+        await this.options.runner.signal({
+          ...scope,
+          operationId: identity,
+          idempotencyKey: identity,
+          logicalTime,
+          // An interrupted run may have persisted its signal before the receipt.
+          signal: { ...signal, payload: retained.signal?.payload ?? payload },
+        });
+      } catch (error) {
+        const concurrent = await this.#retainedSignal(scope, identity);
+        if (!concurrent.applied || !concurrent.signal) throw error;
+        assertSignalBinding(concurrent.signal);
+      }
     }
+  }
+
+  async #retainedSignal(
+    scope: { tenantId: string; runId: string },
+    identity: string,
+  ): Promise<{ applied: boolean; signal?: ProcessSignalV1 }> {
+    if (!this.#signalReceipts) return { applied: false };
+    const receipt = await this.#signalReceipts.getOperation(
+      scope.tenantId,
+      "signal",
+      identity,
+    );
+    if (receipt && receipt.runId !== scope.runId)
+      fail("room_gate_signal_binding_mismatch");
+    const signal = (
+      await this.#signalReceipts.listSignals(scope.tenantId, scope.runId)
+    ).find((candidate) => candidate.signalId === identity);
+    if (receipt && !signal) fail("room_gate_signal_receipt_without_signal");
+    return { applied: receipt !== undefined && !receipt.pending, signal };
   }
 }
 
@@ -343,37 +438,34 @@ function assertApprovalBinding(
 function approvalsForEvent(
   event: AgentRoomOperationalEvent,
   state: RoomState,
+  approvalStatus?: Approval["status"],
 ): Approval[] {
-  if (
-    [
-      "approval_requested",
-      "approval_granted",
-      "approval_rejected",
-      "approval_needs_revision",
-      "approval_expired",
-    ].includes(event.eventType)
-  ) {
-    const approvalId = event.payload.approvalId;
+  // Older outbox rows carried only operation metadata.
+  const domainPayload = () =>
+    state.events?.find((candidate) => candidate.id === event.sourceId)?.payload;
+  if (approvalStatus) {
+    const approvalId = event.payload.approvalId ?? domainPayload()?.approvalId;
     if (typeof approvalId !== "string")
       fail("room_gate_event_approval_missing");
+    if (!parseWorkflowRoomApprovalIdV1(approvalId)) return [];
     const approval = state.approvals.find(
       (candidate) => candidate.id === approvalId,
     );
     if (!approval) fail("room_gate_event_approval_not_found");
     return [approval];
   }
-  if (event.eventType === "artifact_updated") {
-    const artifactId = event.payload.artifactId;
-    if (typeof artifactId !== "string") return [];
-    return state.approvals.filter(
-      (approval) =>
-        approval.targetType === "artifact" &&
-        approval.targetId === artifactId &&
-        approval.status === "needs_revision" &&
-        parseWorkflowRoomApprovalIdV1(approval.id),
-    );
-  }
-  return [];
+  const artifactId = event.payload.artifactId ?? domainPayload()?.artifactId;
+  if (typeof artifactId !== "string") return [];
+  const version = event.payload.version ?? domainPayload()?.version;
+  return state.approvals.filter(
+    (approval) =>
+      approval.targetType === "artifact" &&
+      approval.targetId === artifactId &&
+      approval.status === "needs_revision" &&
+      (typeof version !== "number" ||
+        (approval.targetVersion ?? 0) < version) &&
+      parseWorkflowRoomApprovalIdV1(approval.id),
+  );
 }
 
 function required(value: unknown, label: string): asserts value is string {

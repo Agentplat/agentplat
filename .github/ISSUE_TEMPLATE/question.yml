@@ -1,0 +1,33 @@
+name: Usage question
+description: Ask how to use a documented AgentPlat capability.
+body:
+  - type: markdown
+    attributes:
+      value: "This question is public. Use synthetic inputs and share only redacted output."
+  - type: input
+    id: version
+    attributes:
+      label: Exact package version or source commit
+      description: Include the documentation link when the question concerns a guide.
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal and specific question
+    validations:
+      required: true
+  - type: textarea
+    id: attempted
+    attributes:
+      label: Smallest example or steps already tried
+      description: Include the command or API and the result, or name the guide section where you got stuck.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public submission
+      options:
+        - label: I removed secrets, personal or tenant data, private code, and internal links from this question and its attachments.
+          required: true

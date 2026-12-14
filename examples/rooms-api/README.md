@@ -37,7 +37,7 @@ worst-case input cost, including retries, before each request.
 
 ## Start with Docker
 
-Requirements: Docker Engine with Compose v2.
+Requirements: Docker Engine with Compose v2 and BuildKit.
 
 ```sh
 cd examples/rooms-api
@@ -46,12 +46,19 @@ docker compose up --build -d
 docker compose logs -f api
 ```
 
-Compose starts PostgreSQL, waits for it to become healthy, applies the public
-Room migration once, and only then starts the API. Check it from another
-terminal:
+Compose starts PostgreSQL, waits for it to become healthy, runs the Room
+migrations, and then starts the API. PostgreSQL and the API publish host ports
+on IPv4 loopback by default. To deliberately use another host interface, set
+`POSTGRES_BIND_ADDRESS` or `API_BIND_ADDRESS` in `.env`. The example trusts its
+tenant header and is intended for local development.
+
+The runtime image contains the compiled application dependency closure and
+migration SQL. Both the API and the one-shot migration run as the `node` user.
+
+Check the API from another terminal:
 
 ```sh
-curl --fail http://localhost:3000/health
+curl --fail http://localhost:3000/ready
 bash scripts/demo.sh
 ```
 
@@ -143,7 +150,22 @@ variables so credentials do not need to be embedded in a URL.
 
 ## HTTP API
 
-`GET /health` is public. Every other endpoint requires a trusted tenant header:
+`GET /health` and `GET /ready` are public. Use `/health` for liveness and
+`/ready` for traffic admission. Readiness needs a working PostgreSQL connection,
+the expected Room migration ledger, and a successful worker discovery cycle.
+It responds with HTTP 503 and a generic status while dependencies are
+unavailable. Compose uses readiness for its API health check.
+
+On SIGINT, SIGTERM, or an unexpected worker failure, the process stops
+accepting connections and discovering new assignments. It drains active work,
+closes remaining HTTP streams after eight seconds and exits unsuccessfully if
+shutdown exceeds ten seconds. An unexpected worker failure also exits
+unsuccessfully so the supervisor can restart it. Work with an abandoned lease
+becomes eligible after the lease expires. See the
+[operations runbook](observability/README.md) for optional traces, metrics,
+alert drills and recovery procedures.
+
+Room routes require a trusted tenant header.
 
 ```http
 X-Agentplat-Tenant-Id: acme

@@ -21,6 +21,7 @@ const migrationNames = [
   "002_mesh_compatibility_metadata",
   "003_planning_recovery_durability",
   "004_mesh_outbox_dependencies",
+  "005_repair_rejected_outbox_dependencies",
 ] as const;
 
 export const migrationDirectory = fileURLToPath(
@@ -148,6 +149,13 @@ async function migrations(): Promise<readonly PostgresMigration[]> {
             '__AGENTPLAT_SCHEMA__.mesh_outbox_dependency_idx'
           ) IS NOT NULL AS present
       `,
+    },
+    {
+      version: 5,
+      name: migrationNames[4],
+      up: sources[8],
+      down: sources[9],
+      destructiveDown: false,
     },
   ];
 }

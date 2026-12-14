@@ -12,6 +12,7 @@ import type { Pool } from "pg";
 
 const applicationId = "@agentplat/workflows-postgres";
 const migrationName = "001_governed_workflows";
+const operationIndexMigration = "002_workflow_operations_by_run";
 
 export const migrationDirectory = fileURLToPath(
   new URL("../migrations/", import.meta.url),
@@ -23,13 +24,27 @@ export interface WorkflowPostgresMigrationOptionsV1 {
 }
 
 async function migrations() {
-  const [up, down] = await Promise.all([
+  const [up, down, indexUp, indexDown] = await Promise.all([
     readFile(
       new URL(`../migrations/${migrationName}.up.sql`, import.meta.url),
       "utf8",
     ),
     readFile(
       new URL(`../migrations/${migrationName}.down.sql`, import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL(
+        `../migrations/${operationIndexMigration}.up.sql`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+    readFile(
+      new URL(
+        `../migrations/${operationIndexMigration}.down.sql`,
+        import.meta.url,
+      ),
       "utf8",
     ),
   ]);
@@ -47,6 +62,12 @@ async function migrations() {
           AND to_regclass('__AGENTPLAT_SCHEMA__.workflow_outcomes') IS NOT NULL
           AS present
       `,
+    },
+    {
+      version: 2,
+      name: operationIndexMigration,
+      up: indexUp,
+      down: indexDown,
     },
   ] as const;
 }
@@ -76,7 +97,7 @@ export async function getMigrationStatus(
 
 export function rollbackConfirmation(
   schema = defaultPostgresSchema,
-  version = 1,
+  version = 2,
 ): string {
   return postgresRollbackConfirmation(applicationId, schema, version);
 }

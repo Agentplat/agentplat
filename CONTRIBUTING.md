@@ -4,6 +4,14 @@ AgentPlat accepts contributions under the Apache License 2.0.
 
 By opening a pull request, you agree that your contribution may be distributed under the same license as this repository.
 
+## Find a task or report a problem
+
+- Pick a [first contribution](docs/community/first-contributions.md) or use its asynchronous walkthrough.
+- Use the [issue chooser](https://github.com/Agentplat/agentplat/issues/new/choose) for bugs, proposals and usage questions. For vulnerabilities, follow the [Security Policy](SECURITY.md).
+- Use the [pull request checklist](.github/pull_request_template.md) and the [stability policy](docs/stability.md) when preparing a change.
+- Read the [draft governance process](GOVERNANCE.md), [draft conduct policy](docs/community/conduct-draft.md) and [draft maintenance roadmap](docs/community/roadmap.md). The project owner will handle the primary conduct channel. Its contact details, an independent alternate, and reviewer appointments are pending.
+- Propose an entry in the [external extensions index](docs/community/extensions.md) and consult the [brand guidelines](TRADEMARKS.md) for attribution.
+
 ## Development
 
 ```sh

@@ -31,18 +31,18 @@ request() {
   curl "${args[@]}" "$API_URL$path"
 }
 
-echo "Waiting for $API_URL/health ..." >&2
-healthy=false
+echo "Waiting for $API_URL/ready ..." >&2
+ready=false
 for ((attempt = 1; attempt <= 30; attempt += 1)); do
-  if curl --silent --fail "$API_URL/health" >/dev/null; then
-    healthy=true
+  if curl --silent --fail "$API_URL/ready" >/dev/null; then
+    ready=true
     break
   fi
   sleep 1
 done
 
-if [[ "$healthy" != true ]]; then
-  echo "The Rooms API did not become healthy within 30 seconds." >&2
+if [[ "$ready" != true ]]; then
+  echo "The Rooms API did not become ready within 30 seconds." >&2
   exit 1
 fi
 

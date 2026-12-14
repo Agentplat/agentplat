@@ -1,6 +1,15 @@
 import { AgentPlatError } from "@agentplat/core";
-import { prepareRoomMessagePage, roomMessagePage } from "@agentplat/rooms";
-import type { RoomMessagePageInput } from "@agentplat/rooms";
+import {
+  prepareRoomEventPage,
+  prepareRoomMessagePage,
+  roomMessagePage,
+} from "@agentplat/rooms";
+import type {
+  RoomEventPage,
+  RoomEventPageInput,
+  RoomMessagePageInput,
+  RoomTaskClaimState,
+} from "@agentplat/rooms";
 import type {
   AgentPlatID,
   JsonObject,
@@ -505,6 +514,64 @@ class PostgresRoomReader {
     return result.rows.map(mapEvent);
   }
 
+  async listEventPage(
+    tenantId: AgentPlatID,
+    roomId: AgentPlatID,
+    input: RoomEventPageInput = {},
+  ): Promise<RoomEventPage> {
+    this.assertTenant(tenantId);
+    const sequenceCursor = typeof input.cursor === "string" && input.cursor.startsWith("v2:")
+      ? input.cursor
+      : undefined;
+    const { limit, offset } = prepareRoomEventPage(roomId, {
+      limit: input.limit,
+      cursor: sequenceCursor ? undefined : input.cursor,
+    });
+    const prefix = `v2:${encodeURIComponent(tenantId)}:${encodeURIComponent(roomId)}:`;
+    let after = "0";
+    if (sequenceCursor) {
+      after = sequenceCursor.slice(prefix.length);
+      if (
+        !sequenceCursor.startsWith(prefix) ||
+        !/^[1-9]\d{0,18}$/.test(after) ||
+        BigInt(after) > 9223372036854775807n
+      ) {
+        throw new AgentPlatError(
+          "VALIDATION_ERROR",
+          "Room event cursor is invalid for this Room",
+        );
+      }
+    } else if (offset > 0) {
+      // Resolve the predecessor by rank once for clients with a legacy cursor.
+      const anchor = await this.database.query<{ page_sequence: string }>(
+        `SELECT sequence::text AS page_sequence FROM public.events
+         WHERE tenant_id = $1 AND room_id = $2
+         ORDER BY sequence OFFSET $3 LIMIT 1`,
+        [tenantId, roomId, offset - 1],
+      );
+      if (!anchor.rows[0]) {
+        throw new AgentPlatError(
+          "VALIDATION_ERROR",
+          "Room event cursor is ahead of the current event stream",
+        );
+      }
+      after = anchor.rows[0].page_sequence;
+    }
+    const result = await this.database.query<Row>(
+      `SELECT *, sequence::text AS page_sequence FROM public.events
+       WHERE tenant_id = $1 AND room_id = $2 AND sequence > $3
+       ORDER BY sequence LIMIT $4`,
+      [tenantId, roomId, after, limit + 1],
+    );
+    const page = result.rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      events: page.map(mapEvent),
+      hasMore: result.rows.length > limit,
+      nextCursor: last ? `${prefix}${String(last.page_sequence)}` : input.cursor,
+    };
+  }
+
   async getAgentRoomCoordinationState(
     tenantId: AgentPlatID,
     roomId: AgentPlatID,
@@ -542,60 +609,16 @@ class PostgresRoomReader {
     const room = await this.getRoom(tenantId, roomId);
     if (!room) return undefined;
 
-    const participants = await this.database.query<Row>(
-      `SELECT participant.*
-       FROM public.room_participants link
-       JOIN public.participants participant
-         ON participant.tenant_id = link.tenant_id
-        AND participant.id = link.participant_id
-       WHERE link.tenant_id = $1 AND link.room_id = $2
-       ORDER BY link.joined_at, participant.id`,
-      [tenantId, roomId],
-    );
-    const messages = await this.database.query<Row>(
-      `SELECT * FROM public.messages
-       WHERE tenant_id = $1 AND room_id = $2
-       ORDER BY created_at, id`,
-      [tenantId, roomId],
-    );
+    const context = await this.readContextInputs(tenantId, roomId, false);
     const tasks = await this.database.query<Row>(
       `SELECT * FROM public.tasks
        WHERE tenant_id = $1 AND room_id = $2
        ORDER BY created_at, id`,
       [tenantId, roomId],
     );
-    const artifacts = await this.database.query<Row>(
-      `SELECT * FROM public.artifacts
-       WHERE tenant_id = $1 AND room_id = $2
-       ORDER BY created_at, id`,
-      [tenantId, roomId],
-    );
-    const versions = await this.database.query<Row>(
-      `SELECT version.*
-       FROM public.artifact_versions version
-       JOIN public.artifacts artifact
-         ON artifact.tenant_id = version.tenant_id
-        AND artifact.id = version.artifact_id
-       WHERE artifact.tenant_id = $1 AND artifact.room_id = $2
-       ORDER BY artifact.created_at, artifact.id, version.version`,
-      [tenantId, roomId],
-    );
     const approvals = await this.database.query<Row>(
       `SELECT * FROM public.approvals
        WHERE tenant_id = $1 AND room_id = $2
-       ORDER BY created_at, id`,
-      [tenantId, roomId],
-    );
-    const policies = await this.database.query<Row>(
-      `SELECT * FROM public.policies
-       WHERE tenant_id = $1 AND room_id = $2
-       ORDER BY created_at, id`,
-      [tenantId, roomId],
-    );
-    const memory = await this.database.query<Row>(
-      `SELECT * FROM public.memory_entries
-       WHERE tenant_id = $1
-         AND (room_id = $2 OR (scope = 'organization' AND scope_id = $1))
        ORDER BY created_at, id`,
       [tenantId, roomId],
     );
@@ -624,30 +647,95 @@ class PostgresRoomReader {
       [tenantId, roomId],
     );
     const roomEvents = await this.listEvents(tenantId, roomId);
-    const mappedVersions = versions.rows.map(mapArtifactVersion);
 
     return {
       room,
-      participants: participants.rows.map(mapParticipant),
-      messages: messages.rows.map(mapMessage),
+      participants: context.participants,
+      messages: context.messages,
       tasks: tasks.rows.map(mapTask),
-      artifacts: artifacts.rows.map((row) => {
-        const artifact = mapArtifact(row);
-        return {
-          ...artifact,
-          versions: mappedVersions.filter(
-            (version) => version.artifactId === artifact.id,
-          ),
-        };
-      }),
+      artifacts: context.artifacts,
       approvals: approvals.rows.map(mapApproval),
-      policies: policies.rows.map(mapPolicy),
-      memory: memory.rows.map(mapMemory),
+      policies: context.policies,
+      memory: context.memory,
       contextSnapshots: snapshots.rows.map(mapContextSnapshot),
       runs: runs.rows.map(mapRun),
       toolCalls: toolCalls.rows.map(mapToolCall),
       events: roomEvents,
       childRooms: childRooms.rows.map(mapRoom),
+    };
+  }
+
+  protected async readContextInputs(
+    tenantId: AgentPlatID,
+    roomId: AgentPlatID,
+    currentVersionsOnly: boolean,
+  ): Promise<Omit<RoomTaskClaimState, "tasks" | "approvals" | "runs">> {
+    const participants = await this.database.query<Row>(
+      `SELECT participant.*
+       FROM public.room_participants link
+       JOIN public.participants participant
+         ON participant.tenant_id = link.tenant_id
+        AND participant.id = link.participant_id
+       WHERE link.tenant_id = $1 AND link.room_id = $2
+       ORDER BY link.joined_at, participant.id`,
+      [tenantId, roomId],
+    );
+    const messages = await this.database.query<Row>(
+      `SELECT * FROM public.messages
+       WHERE tenant_id = $1 AND room_id = $2
+       ORDER BY created_at, id`,
+      [tenantId, roomId],
+    );
+    const artifacts = await this.database.query<Row>(
+      `SELECT * FROM public.artifacts
+       WHERE tenant_id = $1 AND room_id = $2
+       ORDER BY created_at, id`,
+      [tenantId, roomId],
+    );
+    const versions = await this.database.query<Row>(
+      `SELECT version.*
+       FROM public.artifact_versions version
+       JOIN public.artifacts artifact
+         ON artifact.tenant_id = version.tenant_id
+        AND artifact.id = version.artifact_id
+       WHERE artifact.tenant_id = $1 AND artifact.room_id = $2
+         ${currentVersionsOnly ? "AND version.version = artifact.current_version" : ""}
+       ORDER BY artifact.created_at, artifact.id, version.version`,
+      [tenantId, roomId],
+    );
+    const policies = await this.database.query<Row>(
+      `SELECT * FROM public.policies
+       WHERE tenant_id = $1 AND room_id = $2
+       ORDER BY created_at, id`,
+      [tenantId, roomId],
+    );
+    const memory = await this.database.query<Row>(
+      `SELECT * FROM public.memory_entries
+       WHERE tenant_id = $1
+         AND (room_id = $2 OR (scope = 'organization' AND scope_id = $1))
+       ORDER BY created_at, id`,
+      [tenantId, roomId],
+    );
+    const versionsByArtifact = new Map<AgentPlatID, ArtifactVersion[]>();
+    for (const row of versions.rows) {
+      const version = mapArtifactVersion(row);
+      const group = versionsByArtifact.get(version.artifactId);
+      if (group) group.push(version);
+      else versionsByArtifact.set(version.artifactId, [version]);
+    }
+
+    return {
+      participants: participants.rows.map(mapParticipant),
+      messages: messages.rows.map(mapMessage),
+      artifacts: artifacts.rows.map((row) => {
+        const artifact = mapArtifact(row);
+        return {
+          ...artifact,
+          versions: versionsByArtifact.get(artifact.id) ?? [],
+        };
+      }),
+      policies: policies.rows.map(mapPolicy),
+      memory: memory.rows.map(mapMemory),
     };
   }
 }
@@ -662,6 +750,59 @@ class PostgresRoomTransaction
     schema: string,
   ) {
     super(scopedDatabase(client, schema), tenantId, true);
+  }
+
+  async getTaskClaimState(
+    task: RoomTask,
+    startedAt: string,
+  ): Promise<RoomTaskClaimState> {
+    const { tenantId, roomId } = task;
+    this.assertTenant(tenantId);
+    const context = await this.readContextInputs(tenantId, roomId, true);
+    const dependencies = task.dependencies.length > 0
+      ? (await this.database.query<Row>(
+        `SELECT * FROM public.tasks
+         WHERE tenant_id = $1 AND room_id = $2 AND id = ANY($3::text[])
+         ORDER BY created_at, id`,
+        [tenantId, roomId, task.dependencies],
+      )).rows.map(mapTask)
+      : [];
+    const approvals = await this.database.query<Row>(
+      `SELECT * FROM public.approvals
+       WHERE tenant_id = $1 AND room_id = $2 AND target_type = 'task'
+         AND target_id = $3 AND action = $4 AND status = 'approved'
+       ORDER BY created_at, id LIMIT 1`,
+      [tenantId, roomId, task.id, `task.run.${task.actionLevel}`],
+    );
+    const runs = task.status === "running"
+      ? (await this.database.query<Row>(
+        `SELECT * FROM public.runs
+         WHERE tenant_id = $1 AND room_id = $2 AND task_id = $3
+           AND status = 'running' AND date_trunc('milliseconds', lease_expires_at) <= $4
+         ORDER BY started_at, id LIMIT 1`,
+        [tenantId, roomId, task.id, startedAt],
+      )).rows.map(mapRun)
+      : [];
+
+    return {
+      ...context,
+      tasks: dependencies,
+      approvals: approvals.rows.map(mapApproval),
+      runs,
+    };
+  }
+
+  async getRoomRun(
+    tenantId: AgentPlatID,
+    roomId: AgentPlatID,
+    runId: AgentPlatID,
+  ): Promise<RoomRun | undefined> {
+    this.assertTenant(tenantId);
+    const result = await this.database.query<Row>(
+      `SELECT * FROM public.runs WHERE tenant_id = $1 AND room_id = $2 AND id = $3`,
+      [tenantId, roomId, runId],
+    );
+    return result.rows[0] ? mapRun(result.rows[0]) : undefined;
   }
 
   private assertEntityTenant(entity: { tenantId: AgentPlatID }): void {
@@ -1238,11 +1379,20 @@ class PostgresRoomTransaction
         statusCode: 400,
       });
     }
+    // Assign sequences in commit order within each Room so a page cannot
+    // advance past an earlier event that is still uncommitted.
     await this.database.query(
-      `INSERT INTO public.events (
+      `WITH locked_room AS MATERIALIZED (
+         SELECT id FROM public.rooms
+         WHERE tenant_id = $1 AND id = $3 FOR NO KEY UPDATE
+       )
+       INSERT INTO public.events (
          tenant_id, id, room_id, type, source, subject, payload,
          metadata, occurred_at, actor_id
-       ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10)`,
+       )
+       SELECT $1, $2, COALESCE(locked_room.id, requested.id), $4, $5, $6::jsonb,
+              $7::jsonb, $8::jsonb, $9, $10
+       FROM (VALUES ($3::text)) requested(id) LEFT JOIN locked_room ON true`,
       [
         event.tenantId,
         event.id,

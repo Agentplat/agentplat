@@ -17,7 +17,10 @@ try {
   } else if (command === "status") {
     console.log(JSON.stringify(await getMigrationStatus(pool, { schema })));
   } else if (command === "confirmation") {
-    console.log(rollbackConfirmation(schema));
+    const version = process.env.AGENTPLAT_EXPECTED_MIGRATION_VERSION;
+    console.log(
+      rollbackConfirmation(schema, version ? Number(version) : undefined),
+    );
   } else if (command === "down") {
     const expectedCurrentVersion = Number(
       process.env.AGENTPLAT_EXPECTED_MIGRATION_VERSION,

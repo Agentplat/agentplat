@@ -1,0 +1,39 @@
+name: Change proposal
+description: Propose an API, adapter, documentation, or project change.
+body:
+  - type: markdown
+    attributes:
+      value: "This proposal is public. Describe the use case with synthetic examples."
+  - type: input
+    id: version
+    attributes:
+      label: Exact baseline version or commit
+      description: Identify the package, documentation revision, or repository commit you reviewed.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case and minimal scenario
+      description: Include the smallest sample or sequence that shows the need and any current workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior and acceptance criteria
+      description: Include alternatives, compatibility and migration impact, and how to verify the outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: maintenance
+    attributes:
+      label: Maintenance and ownership
+      description: Describe ongoing tests, documentation, dependencies, and who could maintain the change.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public submission
+      options:
+        - label: I removed secrets, personal or tenant data, private code, and internal links from this proposal and its attachments.
+          required: true

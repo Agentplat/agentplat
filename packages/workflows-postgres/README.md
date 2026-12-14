@@ -37,6 +37,12 @@ Repository construction performs no I/O. The host owns the pool, schema,
 authentication, backups and migration execution. Rollback is destructive and
 requires the package confirmation plus an explicitly verified external backup.
 
+Migration 002 indexes operation admission by tenant and process run. It
+preserves existing workflow data, and its rollback removes the index.
+Upgrade workflow writers together so they use the same operation admission
+and signal snapshot checks. The adapter releases its database transactions
+before resolving gates or running task executors.
+
 PostgreSQL provides durable CAS and identity constraints, not an exactly-once
 external-effect guarantee. Effect sinks must atomically enforce the supplied
 task idempotency identity or fence.

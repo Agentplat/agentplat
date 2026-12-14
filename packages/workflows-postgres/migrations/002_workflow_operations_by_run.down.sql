@@ -1,0 +1,1 @@
+DROP INDEX __AGENTPLAT_SCHEMA__.workflow_operations_run_idx;

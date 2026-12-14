@@ -1,9 +1,13 @@
-import { MESH_SIGNATURE_ALGORITHM } from "@agentplat/mesh-protocol";
+import {
+  MESH_SIGNATURE_ALGORITHM,
+  canonicalizeMeshJsonBytes,
+} from "@agentplat/mesh-protocol";
 import type { CollectiveQuorumMembershipBindingV1 } from "@agentplat/collective-quorum";
 import type {
   CollectiveCatchUpCertificateV1,
   CollectiveSyncAttestationPayloadV1,
   CollectiveSyncClockV1,
+  CollectiveSyncCursorV1,
   CollectiveSyncDomainAdapterV1,
   CollectiveSyncFrontierV1,
   CollectiveSyncMembershipV1,
@@ -37,6 +41,7 @@ import {
   verifyCollectiveSyncFrontierV1,
   verifyCollectiveSyncRecordV1,
 } from "./records.js";
+import { advanceCursors, replayProgress, sameCursors } from "./progress.js";
 
 export interface CollectiveSyncClientOptionsV1 {
   readonly scope: CollectiveSyncScopeV1;
@@ -118,6 +123,8 @@ export class CollectiveSyncClientV1 {
     input: CollectiveSyncCatchUpInputV1,
   ): Promise<CollectiveCatchUpCertificateV1> {
     if (!input?.syncDomain) throw new TypeError("syncDomain is required");
+    if (input.sessionId?.startsWith("sync.replay."))
+      throw new TypeError("sync_session_id_reserved");
     const initial = this.options.clock.now();
     const binding = await this.options.membership.currentBinding({
       logicalTimeMs: initial.logicalTimeMs,
@@ -164,24 +171,29 @@ export class CollectiveSyncClientV1 {
         restored.syncDomain !== input.syncDomain)
     )
       throw new Error("sync_session_membership_conflict");
-    let session: CollectiveSyncSessionV1 =
-      restored ??
-      Object.freeze({
-        schemaVersion: 1,
-        sessionId,
-        syncDomain: input.syncDomain,
-        membershipEpoch: binding.epoch,
-        membershipConfigurationDigest: binding.configurationDigest,
-        targetFrontier: null,
-        sourcePeerIds: Object.freeze([]),
-        cursors: Object.freeze([]),
-        importedRecordDigests: Object.freeze([]),
-        status: "discovering",
-        certificateId: null,
-        failureCode: null,
-        updatedAtLogicalMs: initial.logicalTimeMs,
-      });
-    await this.options.repository.saveSession(session);
+    let session: CollectiveSyncSessionV1 = restored
+      ? Object.freeze({ ...restored, importedRecordDigests: Object.freeze([]) })
+      : Object.freeze({
+          schemaVersion: 1,
+          sessionId,
+          syncDomain: input.syncDomain,
+          membershipEpoch: binding.epoch,
+          membershipConfigurationDigest: binding.configurationDigest,
+          targetFrontier: null,
+          sourcePeerIds: Object.freeze([]),
+          cursors: Object.freeze([]),
+          importedRecordDigests: Object.freeze([]),
+          status: "discovering",
+          certificateId: null,
+          failureCode: null,
+          updatedAtLogicalMs: initial.logicalTimeMs,
+        });
+    let savedRevision = restored?.updatedAtLogicalMs ?? null;
+    const saveSession = async (next: CollectiveSyncSessionV1) => {
+      await this.options.repository.saveSession(next, savedRevision);
+      savedRevision = next.updatedAtLogicalMs;
+    };
+    if (!restored) await saveSession(session);
     try {
       const local = await this.options.repository.frontier({
         syncDomain: input.syncDomain,
@@ -215,7 +227,17 @@ export class CollectiveSyncClientV1 {
             const frontier = await verifyCollectiveSyncFrontierV1(
               valid.payload.frontier,
             );
-            return frontier && frontier.syncDomain === input.syncDomain
+            const { scope } = this.options;
+            return frontier &&
+              frontier.syncDomain === input.syncDomain &&
+              frontier.tenantId === scope.tenantId &&
+              frontier.meshId === scope.meshId &&
+              frontier.policyDomainId === scope.policyDomainId &&
+              frontier.membershipEpoch === binding.epoch &&
+              frontier.membershipConfigurationDigest ===
+                binding.configurationDigest &&
+              valid.payload.sourcePeerId === peerId &&
+              valid.payload.sessionId === sessionId
               ? { peerId, frontier }
               : null;
           } catch {
@@ -236,14 +258,16 @@ export class CollectiveSyncClientV1 {
       );
       if (relation === "ahead" || relation === "diverged")
         throw new Error("sync_frontier_diverged");
+      let applied = await this.#recoverReplay(binding, local, input.signal);
       session = this.#session(session, {
         targetFrontier: selected.frontier,
         sourcePeerIds: selected.peerIds,
         cursors:
           relation === "equal" ? selected.frontier.entries : local.entries,
+        certificateId: null,
         status: relation === "equal" ? "certifying" : "transferring",
       });
-      await this.options.repository.saveSession(session);
+      await saveSession(session);
 
       let sourceIndex = 0;
       while (session.status === "transferring") {
@@ -279,8 +303,10 @@ export class CollectiveSyncClientV1 {
           throw new Error("sync_chunk_unavailable");
         const payload = response.payload;
         if (
+          payload.sessionId !== sessionId ||
+          payload.syncDomain !== input.syncDomain ||
           payload.sourceFrontier.frontierDigest !==
-          selected.frontier.frontierDigest
+            selected.frontier.frontierDigest
         )
           throw new Error("sync_chunk_frontier_mismatch");
         const expectedChunk = await collectiveSyncChunkDigestV1({
@@ -292,33 +318,42 @@ export class CollectiveSyncClientV1 {
         });
         if (expectedChunk !== payload.chunkDigest)
           throw new Error("sync_chunk_digest_mismatch");
-        if (payload.hasMore && payload.records.length === 0)
+        if (payload.records.length === 0)
           throw new Error("sync_chunk_no_progress");
-        const records = [];
-        for (const candidate of payload.records) {
-          const record = await verifyCollectiveSyncRecordV1(candidate);
-          if (!record || !(await this.options.adapter.validate(record)))
-            throw new Error("sync_domain_validation_rejected");
-          records.push(record);
-        }
+        await this.#assertMembership(binding);
+        const records = await this.#validateBatch(
+          input.syncDomain,
+          payload.records,
+        );
+        const nextCursors = advanceCursors(
+          session.cursors,
+          records,
+          selected.frontier.entries,
+        );
+        if (
+          !sameCursors(nextCursors, payload.nextCursors) ||
+          payload.hasMore ===
+            sameCursors(nextCursors, selected.frontier.entries)
+        )
+          throw new Error("sync_chunk_cursor_conflict");
         const appended = await this.options.repository.append({
           syncDomain: input.syncDomain,
           membership: binding,
           records,
         });
-        await this.options.adapter.replay(records);
-        const imported = Object.freeze([
-          ...new Set([
-            ...session.importedRecordDigests,
-            ...appended.acceptedRecordDigests,
-          ]),
-        ]);
+        applied = await this.#replayBatch(
+          binding,
+          applied,
+          records,
+          nextCursors,
+          input.signal,
+        );
         session = this.#session(session, {
-          cursors: payload.nextCursors,
-          importedRecordDigests: imported,
+          cursors: nextCursors,
+          importedRecordDigests: appended.acceptedRecordDigests,
           status: payload.hasMore ? "transferring" : "certifying",
         });
-        await this.options.repository.saveSession(session);
+        await saveSession(session);
         await this.#sendReceipt(
           sourcePeerId,
           binding,
@@ -337,6 +372,9 @@ export class CollectiveSyncClientV1 {
       });
       if (reached.frontierDigest !== selected.frontier.frontierDigest)
         throw new Error("sync_target_frontier_not_reached");
+      if (!sameCursors(applied.cursors, reached.entries))
+        throw new Error("sync_replay_pending");
+      await this.#assertMembership(binding);
       const attestations = await Promise.all(
         selected.peerIds.map(async (peerId) => {
           try {
@@ -397,23 +435,133 @@ export class CollectiveSyncClientV1 {
         attestations: validAttestations,
         certifiedAtLogicalMs,
       });
+      input.signal?.throwIfAborted();
+      await this.#assertMembership(binding);
+      const current = await this.options.repository.frontier({
+        syncDomain: input.syncDomain,
+        membership: binding,
+      });
+      if (current.frontierDigest !== reached.frontierDigest)
+        throw new Error("sync_target_frontier_changed");
+      const durable = await replayProgress(
+        this.options.repository,
+        this.options.scope,
+        input.syncDomain,
+        binding,
+      );
+      if (!sameCursors(durable.cursors, reached.entries))
+        throw new Error("sync_replay_pending");
       await this.options.repository.saveCertificate(certificate);
       session = this.#session(session, {
         status: "ready",
         certificateId: certificate.certificateId,
       });
-      await this.options.repository.saveSession(session);
+      await saveSession(session);
       return certificate;
     } catch (error) {
-      const failureCode = safeFailureCode(error);
-      await this.options.repository.saveSession(
-        this.#session(session, {
-          status: "failed",
-          failureCode,
-        }),
-      );
+      try {
+        await saveSession(
+          this.#session(session, {
+            status: "failed",
+            failureCode: safeFailureCode(error),
+          }),
+        );
+      } catch {
+        // Preserve the original failure if another attempt owns this revision.
+      }
       throw error;
     }
+  }
+
+  async #recoverReplay(
+    binding: CollectiveQuorumMembershipBindingV1,
+    frontier: CollectiveSyncFrontierV1,
+    signal?: AbortSignal,
+  ): Promise<CollectiveSyncSessionV1> {
+    const { repository, scope } = this.options;
+    let applied = await replayProgress(
+      repository,
+      scope,
+      frontier.syncDomain,
+      binding,
+    );
+    while (!sameCursors(applied.cursors, frontier.entries)) {
+      signal?.throwIfAborted();
+      await this.#assertMembership(binding);
+      const batch = await repository.readAfter({
+        syncDomain: frontier.syncDomain,
+        membership: binding,
+        cursors: applied.cursors,
+        through: frontier.entries,
+        maximumRecords: this.#maxRecords,
+        maximumBytes: COLLECTIVE_SYNC_MAX_CANONICAL_BYTES_V1,
+      });
+      if (batch.records.length === 0) throw new Error("sync_replay_pending");
+      const records = await this.#validateBatch(
+        frontier.syncDomain,
+        batch.records,
+        COLLECTIVE_SYNC_MAX_CANONICAL_BYTES_V1,
+      );
+      const next = advanceCursors(applied.cursors, records, frontier.entries);
+      applied = await this.#replayBatch(
+        binding,
+        applied,
+        records,
+        next,
+        signal,
+      );
+    }
+    return applied;
+  }
+
+  async #validateBatch(
+    syncDomain: string,
+    candidates: readonly CollectiveSyncRecordV1[],
+    maximumBytes = this.#maxBytes,
+  ): Promise<CollectiveSyncRecordV1[]> {
+    if (candidates.length > this.#maxRecords)
+      throw new Error("sync_chunk_exceeds_limits");
+    const { adapter, scope } = this.options;
+    const records: CollectiveSyncRecordV1[] = [];
+    let bytes = 0;
+    for (const candidate of candidates) {
+      const record = await verifyCollectiveSyncRecordV1(candidate);
+      if (
+        !record ||
+        record.tenantId !== scope.tenantId ||
+        record.meshId !== scope.meshId ||
+        record.policyDomainId !== scope.policyDomainId ||
+        record.syncDomain !== syncDomain
+      )
+        throw new Error("sync_domain_validation_rejected");
+      const canonical = canonicalizeMeshJsonBytes(record);
+      if (!canonical.ok || (bytes += canonical.value.byteLength) > maximumBytes)
+        throw new Error("sync_chunk_exceeds_limits");
+      if (!(await adapter.validate(record)))
+        throw new Error("sync_domain_validation_rejected");
+      records.push(record);
+    }
+    return records;
+  }
+
+  async #replayBatch(
+    binding: CollectiveQuorumMembershipBindingV1,
+    applied: CollectiveSyncSessionV1,
+    records: readonly CollectiveSyncRecordV1[],
+    cursors: readonly CollectiveSyncCursorV1[],
+    signal?: AbortSignal,
+  ): Promise<CollectiveSyncSessionV1> {
+    signal?.throwIfAborted();
+    await this.#assertMembership(binding);
+    await this.options.adapter.replay(records);
+    signal?.throwIfAborted();
+    await this.#assertMembership(binding);
+    const progress = this.#session(applied, { cursors });
+    await this.options.repository.saveSession(
+      progress,
+      applied.updatedAtLogicalMs || null,
+    );
+    return progress;
   }
 
   /**

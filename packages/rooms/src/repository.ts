@@ -18,6 +18,23 @@ import type {
 } from "./models.js";
 import type { AgentRoomCoordinationState } from "./coordination-runtime.js";
 import type { RoomMessagePage, RoomMessagePageInput } from "./conversations.js";
+import type { RoomEventPage, RoomEventPageInput } from "./event-page.js";
+
+/**
+ * Default task context inputs plus the task's dependency, approval and
+ * recovery records. Each artifact includes its current version if present.
+ */
+export type RoomTaskClaimState = Pick<
+  RoomState,
+  | "participants"
+  | "messages"
+  | "tasks"
+  | "artifacts"
+  | "approvals"
+  | "policies"
+  | "memory"
+  | "runs"
+>;
 
 export interface RoomRepositoryReader {
   /** Opt-in support: legacy adapters must not silently drop native conversation fields. */
@@ -61,6 +78,12 @@ export interface RoomRepositoryReader {
     tenantId: AgentPlatID,
     roomId: AgentPlatID,
   ): Promise<DomainEvent[]>;
+  /** Optional ordered page that accepts existing Room event cursors. */
+  listEventPage?(
+    tenantId: AgentPlatID,
+    roomId: AgentPlatID,
+    input?: RoomEventPageInput,
+  ): Promise<RoomEventPage>;
   /** Optional coordination read used by the repository-backed store adapter. */
   getAgentRoomCoordinationState?(
     tenantId: AgentPlatID,
@@ -74,6 +97,21 @@ export interface RoomRepositoryReader {
 }
 
 export interface RoomRepositoryTransaction extends RoomRepositoryReader {
+  /**
+   * Reads the default context inputs in aggregate order, the task's in-Room
+   * dependencies, a matching granted approval, and its first expired running
+   * lease (if any). Called after the service reads the Room and task.
+   */
+  getTaskClaimState?(
+    task: RoomTask,
+    startedAt: string,
+  ): Promise<RoomTaskClaimState>;
+  /** Reads a single Room run under the caller's existing transaction. */
+  getRoomRun?(
+    tenantId: AgentPlatID,
+    roomId: AgentPlatID,
+    runId: AgentPlatID,
+  ): Promise<RoomRun | undefined>;
   insertRoom(room: Room): Promise<void>;
   updateRoom(room: Room): Promise<void>;
   insertParticipant(participant: Participant): Promise<void>;

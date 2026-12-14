@@ -23,14 +23,7 @@ export function roomEventPage(
   events: DomainEvent[],
   input: RoomEventPageInput = {},
 ): RoomEventPage {
-  const limit = input.limit ?? DEFAULT_LIMIT;
-  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
-    throw new AgentPlatError(
-      "VALIDATION_ERROR",
-      `Room event page limit must be an integer between 1 and ${MAX_LIMIT}`,
-    );
-  }
-  const offset = input.cursor ? decodeCursor(input.cursor, roomId) : 0;
+  const { limit, offset } = prepareRoomEventPage(roomId, input);
   if (offset > events.length) {
     throw new AgentPlatError(
       "VALIDATION_ERROR",
@@ -46,6 +39,22 @@ export function roomEventPage(
       page.length > 0 ? encodeCursor(roomId, nextOffset) : input.cursor,
     hasMore,
   };
+}
+
+/** Validates the page size and decodes a legacy Room event offset. */
+export function prepareRoomEventPage(
+  roomId: string,
+  input: RoomEventPageInput = {},
+): { limit: number; offset: number } {
+  const limit = input.limit ?? DEFAULT_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+    throw new AgentPlatError(
+      "VALIDATION_ERROR",
+      `Room event page limit must be an integer between 1 and ${MAX_LIMIT}`,
+    );
+  }
+  const offset = input.cursor ? decodeCursor(input.cursor, roomId) : 0;
+  return { limit, offset };
 }
 
 function encodeCursor(roomId: string, offset: number): string {

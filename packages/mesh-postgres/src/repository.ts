@@ -195,49 +195,56 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
   ): Promise<readonly MeshDurableInboxRecord[]> {
     const options = normalizeClaimOptions(input);
     return this.#transaction(async (database) => {
-      const selected = await database.query<Row>(
-        `SELECT message_id
-           FROM public.mesh_inbox
-          WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
-            AND instance_id = $4
-            AND (
-              (status = 'pending' AND available_at <= transaction_timestamp())
-              OR
-              (status = 'processing' AND claim_expires_at <= transaction_timestamp())
-            )
-          ORDER BY received_at, message_id
-          FOR UPDATE SKIP LOCKED
-          LIMIT $5`,
-        [...scopeValues(options.scope), options.limit],
+      const tokens = Array.from({ length: options.limit }, () =>
+        globalThis.crypto.randomUUID(),
       );
-      const claimed: MeshDurableInboxRecord[] = [];
-      for (const selectedRow of selected.rows) {
-        const token = globalThis.crypto.randomUUID();
-        const updated = await database.query<Row>(
-          `UPDATE public.mesh_inbox
+      const result = await database.query<Row>(
+        `WITH selected AS (
+           SELECT message_id, received_at
+              FROM public.mesh_inbox
+             WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
+               AND instance_id = $4
+               AND (
+                 (status = 'pending' AND available_at <= statement_timestamp())
+                 OR
+                 (status = 'processing' AND claim_expires_at <= statement_timestamp())
+               )
+             ORDER BY received_at, message_id
+             FOR UPDATE SKIP LOCKED
+             LIMIT $5
+         ), numbered AS (
+           SELECT message_id,
+                  row_number() OVER (ORDER BY received_at, message_id) AS position
+             FROM selected
+         ), claimed AS (
+           UPDATE public.mesh_inbox AS target
               SET status = 'processing',
                   attempts = attempts + 1,
                   claim_worker_id = $6,
-                  claim_token = $7,
+                  claim_token = ($7::text[])[numbered.position::integer],
                   claim_generation = claim_generation + 1,
-                  claim_expires_at = transaction_timestamp()
+                  claim_expires_at = statement_timestamp()
                     + ($8::bigint * interval '1 millisecond'),
                   settled_at = NULL,
                   reason_code = NULL
-            WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
-              AND instance_id = $4 AND message_id = $5
-          RETURNING *`,
-          [
-            ...scopeValues(options.scope),
-            String(selectedRow.message_id),
-            options.workerId,
-            token,
-            options.leaseDurationMs,
-          ],
-        );
-        claimed.push(await mapInbox(updated.rows[0]!, options.scope));
-      }
-      return Object.freeze(claimed);
+             FROM numbered
+            WHERE target.tenant_id = $1 AND target.mesh_id = $2
+              AND target.peer_id = $3 AND target.instance_id = $4
+              AND target.message_id = numbered.message_id
+          RETURNING target.*
+         )
+         SELECT * FROM claimed ORDER BY received_at, message_id`,
+        [
+          ...scopeValues(options.scope),
+          options.limit,
+          options.workerId,
+          tokens,
+          options.leaseDurationMs,
+        ],
+      );
+      return Object.freeze(
+        await Promise.all(result.rows.map((row) => mapInbox(row, options.scope))),
+      );
     });
   }
 
@@ -763,64 +770,99 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
   ): Promise<readonly MeshDurableOutboxRecord[]> {
     const options = normalizeClaimOptions(input);
     return this.#transaction(async (database) => {
-      const selected = await database.query<Row>(
-        `SELECT candidate.effect_id
-           FROM public.mesh_outbox AS candidate
-          WHERE candidate.tenant_id = $1 AND candidate.mesh_id = $2
-            AND candidate.peer_id = $3 AND candidate.instance_id = $4
-            AND (
-              (candidate.status = 'pending'
-                AND candidate.available_at <= transaction_timestamp())
-              OR (candidate.status = 'delivering'
-                AND candidate.claim_expires_at <= transaction_timestamp())
-            )
-            AND (
-              candidate.depends_on_effect_id IS NULL
-              OR EXISTS (
-                SELECT 1
-                  FROM public.mesh_outbox AS predecessor
-                 WHERE predecessor.tenant_id = candidate.tenant_id
-                   AND predecessor.mesh_id = candidate.mesh_id
-                   AND predecessor.peer_id = candidate.peer_id
-                   AND predecessor.instance_id = candidate.instance_id
-                   AND predecessor.effect_id = candidate.depends_on_effect_id
-                   AND predecessor.status = 'delivered'
-              )
-            )
-          ORDER BY candidate.created_at, candidate.effect_id
-          FOR UPDATE SKIP LOCKED
-          LIMIT $5`,
-        [...scopeValues(options.scope), options.limit],
+      const tokens = Array.from({ length: options.limit }, () =>
+        globalThis.crypto.randomUUID(),
       );
-      const claimed: MeshDurableOutboxRecord[] = [];
-      for (const selectedRow of selected.rows) {
-        const token = globalThis.crypto.randomUUID();
-        const updated = await database.query<Row>(
-          `UPDATE public.mesh_outbox
+      const result = await database.query<Row>(
+        `WITH selected AS (
+           SELECT candidate.effect_id, candidate.created_at
+              FROM public.mesh_outbox AS candidate
+             WHERE candidate.tenant_id = $1 AND candidate.mesh_id = $2
+               AND candidate.peer_id = $3 AND candidate.instance_id = $4
+               AND (
+                 (candidate.status = 'pending'
+                   AND candidate.available_at <= statement_timestamp())
+                 OR (candidate.status = 'delivering'
+                   AND candidate.claim_expires_at <= statement_timestamp())
+               )
+               AND (
+                 candidate.depends_on_effect_id IS NULL
+                 OR EXISTS (
+                   SELECT 1
+                     FROM public.mesh_outbox AS predecessor
+                    WHERE predecessor.tenant_id = candidate.tenant_id
+                      AND predecessor.mesh_id = candidate.mesh_id
+                      AND predecessor.peer_id = candidate.peer_id
+                      AND predecessor.instance_id = candidate.instance_id
+                      AND predecessor.effect_id = candidate.depends_on_effect_id
+                      AND predecessor.status = 'delivered'
+                 )
+               )
+             ORDER BY candidate.created_at, candidate.effect_id
+             FOR UPDATE SKIP LOCKED
+             LIMIT $5
+         ), numbered AS (
+           SELECT effect_id,
+                  row_number() OVER (ORDER BY created_at, effect_id) AS position
+             FROM selected
+         ), claimed AS (
+           UPDATE public.mesh_outbox AS target
               SET status = 'delivering',
                   attempts = attempts + 1,
                   claim_worker_id = $6,
-                  claim_token = $7,
+                  claim_token = ($7::text[])[numbered.position::integer],
                   claim_generation = claim_generation + 1,
-                  claim_expires_at = transaction_timestamp()
+                  claim_expires_at = statement_timestamp()
                     + ($8::bigint * interval '1 millisecond'),
                   settled_at = NULL,
                   reason_code = NULL
-            WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
-              AND instance_id = $4 AND effect_id = $5
-          RETURNING *`,
-          [
-            ...scopeValues(options.scope),
-            String(selectedRow.effect_id),
-            options.workerId,
-            token,
-            options.leaseDurationMs,
-          ],
-        );
-        claimed.push(await mapOutbox(updated.rows[0]!, options.scope));
-      }
-      return Object.freeze(claimed);
+             FROM numbered
+            WHERE target.tenant_id = $1 AND target.mesh_id = $2
+              AND target.peer_id = $3 AND target.instance_id = $4
+              AND target.effect_id = numbered.effect_id
+          RETURNING target.*
+         )
+         SELECT * FROM claimed ORDER BY created_at, effect_id`,
+        [
+          ...scopeValues(options.scope),
+          options.limit,
+          options.workerId,
+          tokens,
+          options.leaseDurationMs,
+        ],
+      );
+      return Object.freeze(
+        await Promise.all(result.rows.map((row) => mapOutbox(row, options.scope))),
+      );
     });
+  }
+
+  async getOutboxClaimRemainingMs(
+    outbox: MeshDurableOutboxRecord,
+  ): Promise<number> {
+    const scope = normalizeMeshDurableScope(outbox.scope);
+    const claim = outbox.claim;
+    if (!claim) return 0;
+    const result = await scopedDatabase(this.pool, this.#schema).query<{
+      remaining_ms: number;
+    }>(
+      `SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM
+                (claim_expires_at - clock_timestamp())) * 1000))::integer
+                AS remaining_ms
+         FROM public.mesh_outbox
+        WHERE tenant_id = $1 AND mesh_id = $2 AND peer_id = $3
+          AND instance_id = $4 AND effect_id = $5
+          AND status = 'delivering' AND claim_worker_id = $6
+          AND claim_token = $7 AND claim_generation = $8`,
+      [
+        ...scopeValues(scope),
+        outbox.effectId,
+        claim.workerId,
+        claim.leaseToken,
+        claim.generation,
+      ],
+    );
+    return result.rows[0]?.remaining_ms ?? 0;
   }
 
   async settleOutbox(input: MeshDurableSettleOutboxInput): Promise<boolean> {
@@ -852,15 +894,23 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
         ? "delivered"
         : "rejected";
     return this.#transaction(async (database) => {
+      if (status === "rejected") {
+        // Both transition paths hold the same scope lock while checking and
+        // inserting dependencies, including descendants of descendants.
+        await database.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [scopeKey(scope)],
+        );
+      }
       const result = await database.query(
         `UPDATE public.mesh_outbox
             SET status = $9,
                 available_at = CASE WHEN $9 = 'pending'
-                  THEN transaction_timestamp()
+                  THEN statement_timestamp()
                     + ($10::bigint * interval '1 millisecond')
                   ELSE available_at END,
                 settled_at = CASE WHEN $9 = 'pending'
-                  THEN NULL ELSE transaction_timestamp() END,
+                  THEN NULL ELSE statement_timestamp() END,
                 reason_code = $11,
                 claim_worker_id = NULL,
                 claim_token = NULL,
@@ -869,7 +919,7 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
             AND instance_id = $4 AND effect_id = $5
             AND status = 'delivering' AND claim_worker_id = $6
             AND claim_token = $7 AND claim_generation = $8
-            AND claim_expires_at > transaction_timestamp()`,
+            AND claim_expires_at > clock_timestamp()`,
         [
           ...scopeValues(scope),
           input.outbox.effectId,
@@ -901,7 +951,7 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
            )
            UPDATE public.mesh_outbox
               SET status = 'rejected',
-                  settled_at = transaction_timestamp(),
+                  settled_at = statement_timestamp(),
                   reason_code = 'dependency_rejected',
                   claim_worker_id = NULL,
                   claim_token = NULL,
@@ -947,7 +997,8 @@ export class PostgresMeshDurableRepository implements MeshDurableLocalTransition
     const client = await this.pool.connect();
     const database = scopedDatabase(client, this.#schema);
     try {
-      await client.query("BEGIN");
+      // Statements following the scope lock must see commits made while waiting.
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
       const result = await work(database);
       await client.query("COMMIT");
       return result;

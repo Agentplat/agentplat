@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import {
+  loadRoomMigrations,
+  roomMigrationLedgers,
+  roomMigrationVersion,
+} from "./migration-inventory.js";
 import {
   validateMemoryRevisionV1,
   memoryRevisionFollowsV1,
@@ -116,30 +120,10 @@ export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
     }
   }
 }
-const applicationId = "@agentplat/room-memory-revisions";
-async function migrations() {
-  return [
-    {
-      version: 1,
-      name: "001_memory_revisions",
-      destructiveDown: true,
-      up: await readFile(
-        new URL(
-          "../migrations/memory-revisions/001_memory_revisions.up.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-      down: await readFile(
-        new URL(
-          "../migrations/memory-revisions/001_memory_revisions.down.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    },
-  ];
-}
+const ledger = roomMigrationLedgers["memory-revisions"];
+const { applicationId } = ledger;
+const currentMigrationVersion = roomMigrationVersion(ledger.entries.at(-1)!);
+
 export async function runMemoryRevisionMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
@@ -147,7 +131,7 @@ export async function runMemoryRevisionMigrations(
   return runPostgresMigrations(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export async function getMemoryRevisionMigrationStatus(
@@ -157,13 +141,13 @@ export async function getMemoryRevisionMigrationStatus(
   return getPostgresMigrationStatus(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export function memoryRevisionRollbackConfirmation(
   schema = defaultPostgresSchema,
 ) {
-  return postgresRollbackConfirmation(applicationId, schema, 1);
+  return postgresRollbackConfirmation(applicationId, schema, currentMigrationVersion);
 }
 export async function rollbackMemoryRevisionMigrations(
   pool: Pool,
@@ -178,6 +162,6 @@ export async function rollbackMemoryRevisionMigrations(
     applicationId,
     ...options,
     createSchema: false,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }

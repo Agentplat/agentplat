@@ -21,6 +21,13 @@ certificates for one exact peer instance. Records and head advancement commit
 in the same transaction, so a restart cannot expose a partially imported
 frontier.
 
+Run migrations through version 3 before using this version of the adapter.
+Migration 003 adds the canonical byte length used to limit record payloads
+returned from PostgreSQL. Older records retain their digests and can be read
+without a backfill. A record without a stored length is measured in the
+repository and occupies its own chunk. Rolling back migration 003 drops the
+lengths and requires the same rollback authorization as earlier migrations.
+
 ```ts
 import {
   PostgresCollectiveSyncRepositoryV1,

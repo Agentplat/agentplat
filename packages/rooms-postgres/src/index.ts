@@ -14,6 +14,11 @@ export {
   runMigrations,
 } from './migrations.js';
 export type { RoomPostgresMigrationOptions } from './migrations.js';
+export { checkRoomPostgresMigrationReadiness } from './migration-readiness.js';
+export type {
+  RoomPostgresMigrationCapability,
+  RoomPostgresMigrationReadiness,
+} from './migration-readiness.js';
 export { PostgresRoomExecutionSessionStore } from './execution-session-store.js';
 export type { PostgresRoomExecutionSessionStoreOptions } from './execution-session-store.js';
 export { PostgresAgentDefinitionRegistryStore } from './agent-registry-store.js';

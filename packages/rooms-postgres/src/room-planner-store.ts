@@ -46,6 +46,87 @@ export class PostgresRoomPlannerStore implements RoomPlannerStore {
       roomId: row.room_id,
     }));
   }
+  async listPending({
+    after,
+    limit,
+    now = new Date(),
+  }: {
+    after?: RoomPlannerScope;
+    limit: number;
+    now?: Date;
+  }): Promise<RoomPlannerScope[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
+      throw new RangeError(
+        "Planner pending page limit must be between 1 and 1000",
+      );
+    // The cursor uses the primary key. Filter candidates without transferring Room
+    // state. Active objectives and due notices may still be blocked at advance.
+    const result = await this.pool.query<{
+      tenant_id: string;
+      room_id: string;
+    }>(
+      `SELECT tenant_id,room_id FROM ${this.table}
+      WHERE (${after ? "(tenant_id,room_id) > ($3,$4)" : "true"})
+      AND (
+        jsonb_path_exists(state, '$.operations[*] ? (@.status == "uncertain" ||
+          (@.status == "running" && @.expiresAt <= $now))',
+          jsonb_build_object('now', $1::text))
+        OR jsonb_path_exists(state, '$.notifications[*] ? (@.delivered == false &&
+          (!exists(@.deliveryRetry.nextAttemptAt) || @.deliveryRetry.nextAttemptAt <= $now))',
+          jsonb_build_object('now', $1::text))
+        OR (state->>'mode' = 'execute'
+          AND state @> '{"objectives":[{"status":"active"}]}'::jsonb)
+        OR EXISTS (
+          SELECT FROM jsonb_array_elements(state->'initiatives') AS item
+          WHERE NOT (item ? 'stopReason')
+            AND NOT EXISTS (
+              SELECT FROM jsonb_array_elements(state->'objectives') AS objective
+              WHERE objective->>'initiativeId' = item->>'id'
+                AND objective->>'status' IN ('completed','paused')
+            )
+        )
+        OR (state->>'mode' <> 'drain' AND EXISTS (
+          WITH event_operations AS (
+            SELECT op->>'eventId' AS event_id,
+              count(*) FILTER (WHERE op->>'kind' = 'reason') AS reason_count,
+              (array_agg(
+                op @> '{"status":"rejected","retryablePlan":true}'::jsonb
+                ORDER BY ordinal DESC
+              ) FILTER (WHERE op->>'kind' = 'reason'))[1] AS retryable,
+              jsonb_agg(op->'participantId') FILTER (WHERE op->>'kind' = 'direct')
+                AS direct_participants
+            FROM jsonb_array_elements(state->'operations') WITH ORDINALITY AS ops(op, ordinal)
+            WHERE op ? 'eventId'
+            GROUP BY op->>'eventId'
+          )
+          SELECT FROM jsonb_array_elements(state->'events') AS event
+          LEFT JOIN event_operations ON event_id = event->>'id'
+          WHERE (event->>'initiativeId' IS NULL OR (
+            state->>'mode' = 'execute' AND NOT EXISTS (
+              SELECT FROM jsonb_array_elements(state->'objectives') AS objective
+              WHERE objective->>'initiativeId' = event->>'initiativeId'
+                AND objective->>'status' = 'paused'
+            )
+          ))
+          AND NOT COALESCE((state->'handledEventIds') ? (event->>'id'), false)
+          AND CASE WHEN jsonb_array_length(event->'targetParticipantIds') > 0 THEN
+            NOT COALESCE(direct_participants @> (event->'targetParticipantIds'), false)
+          ELSE event_id IS NULL OR (reason_count < 3 AND retryable)
+          END
+        ))
+      )
+      ORDER BY tenant_id,room_id LIMIT $2`,
+      [
+        now.toISOString(),
+        limit,
+        ...(after ? [after.tenantId, after.roomId] : []),
+      ],
+    );
+    return result.rows.map((row) => ({
+      tenantId: row.tenant_id,
+      roomId: row.room_id,
+    }));
+  }
   async compareAndSet(expected: number | null, state: RoomPlannerState) {
     if (state.revision !== (expected === null ? 0 : expected + 1)) return false;
     const values = [

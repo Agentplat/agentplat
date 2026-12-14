@@ -204,3 +204,113 @@ function startInput() {
     logicalTime: firstTime,
   };
 }
+
+test("notifier validates and snapshots a versioned activity retry profile", async () => {
+  const calls = [];
+  const options = {
+    taskQueue: "workflow-tests",
+    client: {
+      workflow: {
+        async signalWithStart(_workflow, options) {
+          calls.push(options);
+        },
+      },
+    },
+  };
+  const profile = {
+    schemaVersion: 1,
+    startToCloseTimeoutMs: 5_000,
+    maximumAttempts: 3,
+    nonRetryableErrorTypes: ["Permanent"],
+  };
+  for (const invalid of [
+    { schemaVersion: 2 },
+    { maximumAttempts: 0 },
+    { maximumIntervalMs: 5 },
+    { startToCloseTimeoutMs: -1 },
+    { backoffCoefficient: 0.5 },
+    { nonRetryableErrorTypes: [""] },
+  ]) {
+    assert.throws(
+      () =>
+        new TemporalWorkflowNotifierV1({
+          ...options,
+          activityRetryProfile: { ...profile, ...invalid },
+        }),
+      /activityRetryProfile_invalid/u,
+    );
+  }
+  const notifier = new TemporalWorkflowNotifierV1({
+    ...options,
+    activityRetryProfile: profile,
+  });
+  profile.nonRetryableErrorTypes.push("Transient");
+  await notifier.notify({
+    tenantId: "tenant-a",
+    runId: "run-a",
+    expectedRevision: 1,
+  });
+  assert.deepEqual(calls[0].args[0].activityRetryProfile, {
+    ...profile,
+    nonRetryableErrorTypes: ["Permanent"],
+  });
+});
+
+test("reconciliation returns a resumable cursor even when a whole page fails", async () => {
+  const cursor = {
+    schemaVersion: 1,
+    priority: 1,
+    dueBy: firstTime,
+    tenantScope: "tenant-a",
+    tenantId: "tenant-a",
+    runId: "run-a",
+  };
+  const pageStore = {
+    async listRunnableProcessPage({ tenantId, cursor: after, limit }) {
+      assert.equal(tenantId, "tenant-a");
+      assert.equal(limit, 1);
+      if (after) assert.deepEqual(after, cursor);
+      return {
+        runs: [{ tenantId, runId: after ? "run-b" : "run-a", revision: 3 }],
+        nextCursor: after ? null : cursor,
+      };
+    },
+    async listRunnableProcessRuns() {
+      assert.fail("the paged store should be used");
+    },
+  };
+  const notifier = new TemporalWorkflowNotifierV1({
+    taskQueue: "workflow-tests",
+    client: {
+      workflow: {
+        async signalWithStart(_workflow, { args: [input] }) {
+          if (input.runId === "run-a") throw new Error("delivery failed");
+        },
+      },
+    },
+  });
+  const first = await new TemporalWorkflowReconcilerV1(
+    pageStore,
+    notifier,
+  ).reconcile({ tenantId: "tenant-a", limit: 1 });
+  assert.deepEqual(first, {
+    inspected: 1,
+    notifiedRunIds: [],
+    failedRunIds: ["run-a"],
+    nextCursor: cursor,
+  });
+  const second = await new TemporalWorkflowReconcilerV1(
+    pageStore,
+    notifier,
+  ).reconcile({
+    tenantId: "tenant-a",
+    limit: 1,
+    cursor: JSON.parse(JSON.stringify(first.nextCursor)),
+  });
+  assert.deepEqual(second, {
+    inspected: 1,
+    notifiedRunIds: ["run-b"],
+    failedRunIds: [],
+    nextCursor: null,
+  });
+});

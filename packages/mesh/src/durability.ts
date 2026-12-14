@@ -259,9 +259,17 @@ export interface MeshDurableRepository {
     input: MeshDurableCommitInboxInput,
   ): Promise<MeshDurableCommitResult>;
   abandonInbox(input: MeshDurableAbandonInput): Promise<boolean>;
+  /** Claim eligible outbox rows under the requested repository-clock lease. */
   claimOutbox(
     options: MeshDurableClaimOptions,
   ): Promise<readonly MeshDurableOutboxRecord[]>;
+  /**
+   * Samples a nonnegative remaining lease in milliseconds, on the repository
+   * clock and within this call. Return zero if the exact worker, token and
+   * generation no longer own a live claim. This check does not extend the lease.
+   * Without it, the worker only tracks elapsed time against the requested lease.
+   */
+  getOutboxClaimRemainingMs?(outbox: MeshDurableOutboxRecord): Promise<number>;
   settleOutbox(input: MeshDurableSettleOutboxInput): Promise<boolean>;
   inspectJournal(
     query: MeshDurableJournalQuery,
@@ -467,6 +475,7 @@ export function createMeshDurableWorker(
     signal?: AbortSignal,
   ): Promise<MeshDurableWorkerBatchResult> => {
     if (signal?.aborted) return emptyBatch();
+    const claimStartedAt = performance.now();
     const records = await options.repository.claimOutbox({
       scope,
       workerId,
@@ -481,6 +490,25 @@ export function createMeshDurableWorker(
       let settlement: MeshDurableOutboxSettlement;
       try {
         assertOutboxClaim(outbox, scope, workerId);
+        // Subtract the full check latency so that a late response cannot
+        // authorize dispatch. Older adapters have only the requested budget.
+        const checkStartedAt = performance.now();
+        const remaining = options.repository.getOutboxClaimRemainingMs
+          ? await options.repository.getOutboxClaimRemainingMs(outbox)
+          : leaseDurationMs - (checkStartedAt - claimStartedAt);
+        if (signal?.aborted) break;
+        if (
+          !Number.isFinite(remaining) ||
+          remaining <= performance.now() - checkStartedAt
+        ) {
+          conflicted += 1;
+          workerDiagnostic(options, {
+            kind: "outbox.settle_conflict",
+            recordId: outbox.effectId,
+            code: "claim_lost",
+          });
+          continue;
+        }
         settlement = normalizeSettlement(
           await options.deliverOutbox(outbox, signal),
         );

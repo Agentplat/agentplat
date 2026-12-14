@@ -63,6 +63,43 @@ verified backup. `rollbackConfirmation(schema)` targets migration 009 by
 default; pass the current version explicitly to `rollbackMigrations()` and do
 not reuse a token generated for an older migration head.
 
+## Autonomous command contention
+
+`runAdvanceCommand()` commits the pending command before dispatch. A second
+transaction rechecks the reservation and holds both the advance and command
+row locks while it awaits reconciliation or the effect. A successor with an
+expired prior lease still waits for that transaction to end. The reservation
+uses logical time and places no wall-clock limit on a port callback.
+
+Reserve connections for unrelated control work if dispatch can saturate the
+pool. Keep the total connection budget in view because each reserved connection
+reduces dispatch capacity. Same-scope takeover still waits on the advance row.
+Bound both reconciliation and effects at the port with a deadline the port
+honors. The callback must stop issuing work before it returns or rejects. A
+wrapper that rejects while the callback continues can release the lock while the
+old holder is still issuing work. After an interrupted request, the successor
+needs the authoritative receipt for the same command identity before it can decide
+whether to invoke the effect again.
+
+One local PostgreSQL 16 run used 1 and 32 scopes, pools of 4 and 16 connections,
+and synthetic effect delays of 10, 250 and 2,000 ms. The table shows observed
+times in milliseconds for 32 scopes and a 2,000 ms effect.
+
+| Total connections | Pool layout | Dispatch connection wait p95 | Dispatch lock p95 | Control connection wait | Control probe through same-scope takeover |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 | Shared | 14,017 | 2,003 | 16,019 | 16,020 |
+| 4 | 1 reserved for control | 18,031 | 2,004 | <1 | 2,004 |
+| 16 | Shared | 2,013 | 2,013 | 4,013 | 4,015 |
+| 16 | 1 reserved for control | 2,004 | 2,005 | <1 | 2,002 |
+
+In the interrupted-command test the local port recorded one effect and aborted
+while returning its reply. The successor waited 32 ms, recovered that receipt
+and issued no second effect. The displaced holder could invoke neither the
+effect nor reconciliation. These measurements cover synthetic local contention.
+Run the PostgreSQL tests against a disposable database with
+`AGENTPLAT_POSTGRES_TEST=1` and add `AGENTPLAT_HOST_CONTENTION_MATRIX=1` to capture
+all 24 profiles.
+
 `PostgresMorphogenesisBudgetReservationPortV1` implements the public
 Morphogenesis budget authority with a PostgreSQL advisory transaction lock per
 scope. Independent pools serialize capacity inspection and insertion, so two

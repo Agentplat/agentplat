@@ -22,7 +22,9 @@ import {
 } from '@agentplat/rooms';
 import { createRoomsApp } from '@agentplat/rooms-api';
 import {
+  checkPostgresPool,
   createPostgresPool,
+  getMigrationStatus,
   PostgresAgentDefinitionRegistryStore,
   PostgresAgentRoomPlanStore,
   PostgresHumanContributionDeliveryStore,
@@ -37,6 +39,7 @@ import {
 } from '@agentplat/rooms-postgres';
 import { DefaultAgentRuntime } from '@agentplat/runtime';
 import { MockAgentProvider } from '@agentplat/runtime-mock';
+import { createOperation } from './operation.mjs';
 import { createProposalProvider } from './proposal-provider.mjs';
 
 function parsePort(value) {
@@ -51,10 +54,18 @@ function parsePort(value) {
 
 const port = parsePort(process.env.PORT);
 const hostname = process.env.HOST ?? '0.0.0.0';
-const pool = createPostgresPool();
+const pool = createPostgresPool({ connectionTimeoutMillis: 1_000 });
+pool.on('error', () => console.error('Idle Agent Room database connection failed.'));
+const probePool = createPostgresPool({
+  max: 1,
+  connectionTimeoutMillis: 500,
+  query_timeout: 500,
+});
+probePool.on('error', () => {});
 
-// Fail before accepting traffic when the database configuration is invalid.
-await pool.query('SELECT 1');
+const telemetry = process.env.ROOMS_OTEL === '1'
+  ? (await import('./telemetry.mjs')).createTelemetry('agentplat-rooms-api')
+  : undefined;
 
 const repository = new PostgresRoomRepository(pool);
 const eventBus = new InMemoryEventBus();
@@ -143,15 +154,27 @@ const coordinationRuntime = new AgentRoomCoordinationRuntime(
   coordinationExecution,
   { humanContributions }
 );
+let currentPoll;
+// Discovery can finish during shutdown. Discard the batch before the worker can
+// claim it, while allowing already leased work to drain.
+const workerStore = {
+  async listReady(input) {
+    if (currentPoll.signal.aborted) return [];
+    const states = await coordinationStore.listReady(input);
+    if (currentPoll.signal.aborted) return [];
+    currentPoll.discovered();
+    telemetry?.queue(states);
+    return states;
+  },
+};
 const coordinationWorker = new AgentRoomCoordinationWorker(
-  coordinationStore,
+  workerStore,
   coordinationRuntime,
   {
     workerId: `rooms-api:${process.pid}`,
     beforePoll: () => operationalProjector.projectAll().then(() => undefined),
   }
 );
-const workerAbort = new AbortController();
 
 const app = createRoomsApp({
   service,
@@ -165,40 +188,41 @@ const app = createRoomsApp({
   planner,
   participantMembership,
 });
+const operation = createOperation({
+  async probe() {
+    const database = await checkPostgresPool(probePool, { timeoutMs: 500 });
+    if (!database.ok) return false;
+    const migrations = await getMigrationStatus(probePool);
+    return migrations.pendingVersions.length === 0;
+  },
+  async poll(poll) {
+    currentPoll = poll;
+    await coordinationWorker.runOnce();
+  },
+  async closeResources() {
+    await Promise.all([pool.end(), probePool.end(), telemetry?.shutdown()]);
+  },
+  telemetry,
+});
 const server = serve({
-  fetch: app.fetch,
+  fetch: (request) => operation.fetch(request, app.fetch),
   hostname,
   port,
 });
-const workerRun = coordinationWorker
-  .start(workerAbort.signal)
-  .catch((error) => {
-    console.error('Agent Room coordination worker failed.', error);
-    process.exitCode = 1;
-  });
 
-console.log(`AgentPlat Agent Room API listening on http://${hostname}:${port}`);
-
-let shuttingDown = false;
-
-async function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`Received ${signal}; closing the HTTP server and database pool.`);
-
-  try {
-    await new Promise((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    workerAbort.abort();
-    coordinationWorker.stop();
-    await workerRun;
-    await pool.end();
-  } catch (error) {
+function shutdown() {
+  void operation.shutdown(server).catch((error) => {
     console.error('Graceful shutdown failed.', error);
-    process.exitCode = 1;
-  }
+    process.exit(1);
+  });
 }
 
-process.once('SIGINT', () => void shutdown('SIGINT'));
-process.once('SIGTERM', () => void shutdown('SIGTERM'));
+operation.start((error) => {
+  console.error('Agent Room coordination worker failed.', error);
+  process.exitCode = 1;
+  shutdown();
+});
+
+console.log(`AgentPlat Agent Room API listening on http://${hostname}:${port}`);
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

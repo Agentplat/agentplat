@@ -296,6 +296,12 @@ export interface RoomPlannerState extends RoomPlannerScope {
     delivered: boolean;
     initiativeId?: string;
     suppressedReason?: string;
+    /** Persisted after a failed delivery. Inspect overdue or repeatedly failing notices here. */
+    deliveryRetry?: {
+      failures: number;
+      nextAttemptAt: string;
+      lastFailure: "authorization" | "delivery";
+    };
     threadId?: string;
     replyToMessageId?: string;
   }[];
@@ -308,6 +314,16 @@ export interface RoomPlannerStore {
     state: RoomPlannerState,
   ): Promise<boolean>;
   list(): Promise<RoomPlannerScope[]>;
+  /**
+   * Optional worker discovery. Returns up to limit candidate Rooms, ordered by
+   * tenant and Room. Pass the last scope as after and restart from the beginning
+   * after each sweep. The Planner rechecks eligibility and authority on advance.
+   */
+  listPending?(options: {
+    after?: RoomPlannerScope;
+    limit: number;
+    now?: Date;
+  }): Promise<RoomPlannerScope[]>;
 }
 export interface RoomPlannerPorts {
   store: RoomPlannerStore;
@@ -366,6 +382,16 @@ export interface RoomPlannerPorts {
       }
     | undefined
   >;
+  /**
+   * Stable destination identity for FIFO delivery. Defaults to the native
+   * thread, or the Room timeline for unthreaded notices. Workers sharing the
+   * store must use the same mapping.
+   */
+  notificationRecipientKey?(
+    scope: RoomPlannerScope,
+    notification: RoomPlannerState["notifications"][number],
+  ): string;
+  /** Deduplicate by scope and notification id, including concurrent attempts. */
   deliver(
     scope: RoomPlannerScope,
     notification: RoomPlannerState["notifications"][number],

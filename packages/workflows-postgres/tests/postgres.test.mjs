@@ -84,7 +84,7 @@ test(
       assert.equal(
         (await runMigrations(pool, { schema, createSchema: true }))
           .currentVersion,
-        1,
+        2,
       );
       assert.deepEqual(
         (await getMigrationStatus(pool, { schema })).pendingVersions,
@@ -377,6 +377,119 @@ test(
         await pool
           .query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
           .catch(() => undefined);
+      await pool.end();
+    }
+  },
+);
+
+test(
+  "runnable cursor rotates past unchanged waits and prioritizes expired timers",
+  { skip: !integration },
+  async () => {
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const schema = `workflows_${randomUUID().replaceAll("-", "")}`;
+    try {
+      await runMigrations(pool, { schema, createSchema: true });
+      const store = new PostgresWorkflowStoreV1(pool, { schema });
+      const runner = new InMemoryProcessRunnerV1(store);
+      const waitForSignal = createProcessDefinitionV1({
+        processId: "process:signal",
+        version: "1",
+        name: "Signal wait",
+        stages: [
+          {
+            schemaVersion: 1,
+            stageId: "signal",
+            name: "Signal",
+            kind: "await_signal",
+            signalType: "test.signal",
+            dependsOn: [],
+          },
+        ],
+      });
+      const waitForTimer = createProcessDefinitionV1({
+        processId: "process:timer",
+        version: "1",
+        name: "Timer wait",
+        stages: [
+          {
+            schemaVersion: 1,
+            stageId: "timer",
+            name: "Timer",
+            kind: "wait",
+            durationMs: 1_000,
+            dependsOn: [],
+          },
+        ],
+      });
+      for (const tenantId of ["tenant-a", "tenant-b"]) {
+        await runner.registerProcessDefinition(tenantId, waitForSignal);
+        await runner.registerProcessDefinition(tenantId, waitForTimer);
+        for (const [index, runId] of [
+          "run-a",
+          "run-b",
+          "run-c",
+          "run-z",
+        ].entries()) {
+          await runner.start({
+            tenantId,
+            runId,
+            processId: runId === "run-z" ? "process:timer" : "process:signal",
+            processVersion: "1",
+            operationId: `start:${runId}`,
+            idempotencyKey: runId,
+            logicalTime: `2026-08-28T12:00:0${index}.000Z`,
+          });
+        }
+      }
+
+      // The legacy bounded query repeatedly encounters the same unchanged waiters.
+      for (let retry = 0; retry < 3; retry += 1) {
+        assert.deepEqual(
+          (await store.listRunnableProcessRuns({ limit: 2 })).map(
+            (run) => run.runId,
+          ),
+          ["run-a", "run-a"],
+        );
+      }
+
+      let cursor;
+      for (const expected of [
+        ["tenant-a/run-z", "tenant-b/run-z"],
+        ["tenant-a/run-a", "tenant-a/run-b"],
+        ["tenant-a/run-c", "tenant-b/run-a"],
+        ["tenant-b/run-b", "tenant-b/run-c"],
+      ]) {
+        // Reopen the adapter and resume from a serialized cursor.
+        const reopened = new PostgresWorkflowStoreV1(pool, { schema });
+        const page = await reopened.listRunnableProcessPage({
+          limit: 2,
+          cursor,
+        });
+        assert.deepEqual(
+          page.runs.map((run) => `${run.tenantId}/${run.runId}`),
+          expected,
+        );
+        if (cursor && page.nextCursor)
+          assert.equal(page.nextCursor.dueBy, cursor.dueBy);
+        cursor = JSON.parse(JSON.stringify(page.nextCursor));
+      }
+      assert.equal(cursor, null);
+      const scoped = await store.listRunnableProcessPage({
+        limit: 1,
+        tenantId: "tenant-a",
+      });
+      assert.equal(scoped.runs[0].runId, "run-z");
+      await assert.rejects(
+        store.listRunnableProcessPage({
+          limit: 1,
+          tenantId: "tenant-b",
+          cursor: scoped.nextCursor,
+        }),
+        /workflow_runnable_cursor_invalid/u,
+      );
+    } finally {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await pool.end();
     }
   },

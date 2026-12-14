@@ -34,13 +34,20 @@ async function fixture() {
     rooms,
     new InMemoryHumanContributionStore(),
   );
-  const planner = new AgentRoomPlannerBridge(
-    new InMemoryAgentRoomPlanStore(),
+  const store = new InMemoryAgentRoomPlanStore();
+  const planner = new AgentRoomPlannerBridge(store, rooms, contributions, {
+    propose: async (input) => ({ handoffId: input.handoffId }),
+  });
+  return {
+    repository,
     rooms,
+    room,
+    agent,
+    human,
     contributions,
-    { propose: async (input) => ({ handoffId: input.handoffId }) },
-  );
-  return { repository, rooms, room, agent, human, contributions, planner };
+    planner,
+    store,
+  };
 }
 
 test("Planner bridge progressively materializes dependency-complete steps", async () => {
@@ -153,6 +160,63 @@ test("Planner bridge progressively materializes dependency-complete steps", asyn
     review: "completed",
     approve: "completed",
   });
+});
+
+test("a materializing plan resumes from its outbox event after a task is created", async () => {
+  const { rooms, room, agent, planner, store } = await fixture();
+  const scope = { tenantId: "tenant-1", roomId: room.id };
+  const { planId } = await planner.create({
+    ...scope,
+    planId: "recoverable-plan",
+    objective: "Produce a brief",
+    steps: [
+      {
+        stepId: "draft",
+        kind: "agent_task",
+        participantId: agent.id,
+        instruction: "Draft the brief.",
+        expectedOutput: "A brief",
+        expectedArtifactKind: "brief",
+      },
+    ],
+  });
+  const writePlan = store.compareAndSet.bind(store);
+  store.compareAndSet = async (input) => {
+    if (input.state.materialized.draft)
+      throw new Error("interrupted after Room task creation");
+    return writePlan(input);
+  };
+  await assert.rejects(
+    planner.materialize({ ...scope, planId, expectedRevision: 0 }),
+    /interrupted after Room task creation/,
+  );
+  const [created] = (await rooms.getRoomState(scope.tenantId, room.id)).tasks;
+  const event = {
+    ...scope,
+    sequence: 1,
+    source: "room_plans",
+    sourceId: planId,
+    eventType: "materializing",
+    payload: {},
+    occurredAt: created.createdAt,
+  };
+  await assert.rejects(
+    planner.reconcileFromOperationalEvent(event),
+    /interrupted after Room task creation/,
+  );
+  assert.equal(
+    (await planner.get({ ...scope, planId })).status,
+    "materializing",
+  );
+  store.compareAndSet = writePlan;
+  const [plan] = await planner.reconcileFromOperationalEvent(event);
+  assert.equal(plan.materialized.draft, created.id);
+  assert.deepEqual(
+    (await rooms.getRoomState(scope.tenantId, room.id)).tasks.map(
+      ({ id }) => id,
+    ),
+    [created.id],
+  );
 });
 
 test("replanning must extend an exact predecessor version", async () => {

@@ -3,15 +3,19 @@ import {
   continueAsNew,
   defineQuery,
   defineSignal,
+  patched,
   proxyActivities,
   setHandler,
   uuid4,
+  workflowInfo,
 } from "@temporalio/workflow";
 
 import type {
+  TemporalActivityRetryProfileV1,
   TemporalProcessCycleResultV1,
   TemporalWorkflowActivitiesV1,
 } from "./contracts.js";
+import { activityOptions } from "./activity-profile.js";
 
 const notifySignal = defineSignal<[number]>(
   "agentplat.workflow.process.notify",
@@ -31,6 +35,7 @@ export interface TemporalWorkflowProcessInputV1 {
   readonly totalCycles?: number;
   readonly rolloverAfterCycles?: number;
   readonly maximumTransitionsPerCycle?: number;
+  readonly activityRetryProfile?: TemporalActivityRetryProfileV1;
   /** Internal rollover continuity; callers normally omit these fields. */
   readonly nextWakeupAt?: string | null;
   readonly wakeImmediately?: boolean;
@@ -43,11 +48,6 @@ const stateQuery = defineQuery<{
   readonly status: string;
   readonly nextWakeupAt: string | null;
 }>("agentplat.workflow.process.state");
-
-const { advanceProcess } = proxyActivities<TemporalWorkflowActivitiesV1>({
-  startToCloseTimeout: "10 minutes",
-  retry: { maximumAttempts: 5 },
-});
 
 export async function governedProcessWorkflowV1(
   input: TemporalWorkflowProcessInputV1,
@@ -74,6 +74,9 @@ export async function governedProcessWorkflowV1(
       !Number.isFinite(Date.parse(input.nextWakeupAt)))
   )
     throw new TypeError("temporal_workflow_input_invalid");
+  const { advanceProcess } = proxyActivities<TemporalWorkflowActivitiesV1>(
+    activityOptions(input.activityRetryProfile),
+  );
   let notifiedRevision: number | null =
     input.wakeImmediately === false ? null : input.expectedRevision;
   let revision = input.expectedRevision;
@@ -103,7 +106,15 @@ export async function governedProcessWorkflowV1(
     }
     const expectedRevision = Math.max(revision, notifiedRevision ?? revision);
     notifiedRevision = null;
-    const operationId = `temporal-cycle:${totalCycles}:${expectedRevision}`;
+    // Keep historical activity inputs and rollover decisions replayable.
+    const rolloverWithPendingWork = patched(
+      "agentplat-workflow-rollover-pending-v1",
+    );
+    // The chain ID separates operations in the tenant's shared idempotency ledger
+    // and stays fixed through Continue-As-New.
+    const operationId = rolloverWithPendingWork
+      ? `temporal-cycle:${workflowInfo().firstExecutionRunId}:${totalCycles}:${expectedRevision}`
+      : `temporal-cycle:${totalCycles}:${expectedRevision}`;
     const result: TemporalProcessCycleResultV1 = await advanceProcess({
       tenantId: input.tenantId,
       runId: input.runId,
@@ -121,19 +132,25 @@ export async function governedProcessWorkflowV1(
     status = result.status;
     nextWakeupAt = result.nextWakeupAt;
     if (result.terminal) return;
-    if (result.hasReady) notifiedRevision = result.revision;
+    if (result.hasReady)
+      notifiedRevision = rolloverWithPendingWork
+        ? Math.max(result.revision, notifiedRevision ?? result.revision)
+        : result.revision;
     if (
       cycle >= (input.rolloverAfterCycles ?? 1_000) &&
-      (result.hasReady || result.nextWakeupAt !== null) &&
-      notifiedRevision === null
+      ((rolloverWithPendingWork && notifiedRevision !== null) ||
+        (result.nextWakeupAt !== null && notifiedRevision === null))
     ) {
       await continueAsNew<typeof governedProcessWorkflowV1>({
         ...input,
-        expectedRevision: result.revision,
+        expectedRevision: Math.max(
+          result.revision,
+          notifiedRevision ?? result.revision,
+        ),
         cycle: 0,
         totalCycles,
         nextWakeupAt: result.nextWakeupAt,
-        wakeImmediately: result.hasReady,
+        wakeImmediately: notifiedRevision !== null,
       });
     }
   }

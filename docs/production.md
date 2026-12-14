@@ -31,6 +31,10 @@ procedures for the selected deployment.
 | Secrets and network | Supply credentials outside source, restrict database/tool access, and configure authenticated transport and peer key custody for Mesh. |
 | Capacity | Measure latency, throughput and recovery on the intended workload. Local deterministic tests do not define a production capacity limit. |
 
+For the Rooms API example, see the [operations runbook](../examples/rooms-api/observability/README.md)
+for readiness checks, a synthetic OpenTelemetry workflow, starter objectives
+and alert drills.
+
 ## Adopting the current release
 
 Select the exact 1.4.0 versions for the AgentPlat packages your application uses

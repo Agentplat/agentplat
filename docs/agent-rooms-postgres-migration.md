@@ -6,26 +6,51 @@ operational schema. Migrations are additive and must be applied in order by
 
 ## Migration inventory
 
-| Version | Capability                | Primary persisted state                                                                           |
-| ------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
-| 001     | Agent Room aggregate      | Rooms, participants, messages, tasks, runs, artifacts, approvals, memory, tools and domain events |
-| 002     | Execution sessions        | Resumable execution state and intervention history                                                |
-| 003     | Agent Definition Registry | Stable agent identities and immutable published revisions                                         |
-| 004     | AgentPlat Handoffs        | Typed transfer lifecycle and revision fencing                                                     |
-| 005     | Coordination              | Revisioned inbox, leases, retries and outcomes                                                    |
-| 006     | Human contributions       | Requests, lifecycle events and work-management deliveries                                         |
-| 007     | Knowledge bundles         | Immutable content-addressed knowledge revisions                                                   |
-| 008     | Planner                   | Typed plans, materialized identities and step progress                                            |
-| 009     | Participant membership    | Routing and Handoff eligibility plus allowed agent revisions                                      |
-| 010     | Operational stream        | Transactional Room-scoped transition stream                                                       |
-| 011     | Projection checkpoints    | Durable projector high-water positions                                                            |
-| 012     | Approval expiry/events    | Terminal approval deadlines and full bounded Room-event payloads in the operational stream        |
-| 013     | Agent governance          | Suspended versioned configuration, atomic head/journal CAS and immutable audit history |
-| 014     | Agent inceptions          | Immutable intake/assessments, governance-fenced CAS and assessment lineage |
-| 015     | Attention signals         | Immutable definitions/references and atomic bounded observation/wakeup state |
-| 016     | Governed execution        | Activation status, immutable limits/task bindings, cumulative budgets and effect receipts |
-| 017     | Purpose missions          | Governed mission envelopes, immutable history, plan ownership and run-effect evidence lookup |
-| 018     | Governed continuity       | Parent/child consent, immutable receipts and ancestral budget enforcement |
+<!-- BEGIN GENERATED MIGRATION INVENTORY -->
+
+The main Room ledger is `@agentplat/rooms-postgres`.
+
+| Version | Migration |
+| --- | --- |
+| 001 | `001_agent_rooms` |
+| 002 | `002_room_execution_sessions` |
+| 003 | `003_agent_definition_registry` |
+| 004 | `004_room_handoffs` |
+| 005 | `005_room_coordination` |
+| 006 | `006_human_contributions` |
+| 007 | `007_knowledge_bundles` |
+| 008 | `008_room_plans` |
+| 009 | `009_participant_membership` |
+| 010 | `010_operational_outbox` |
+| 011 | `011_projection_checkpoints` |
+| 012 | `012_approval_expiry_and_event_payload` |
+| 013 | `013_agent_governance` |
+| 014 | `014_agent_inceptions` |
+| 015 | `015_attention_signals` |
+| 016 | `016_agent_execution` |
+| 017 | `017_purpose_missions` |
+| 018 | `018_agent_continuity` |
+| 019 | `019_room_planner` |
+| 020 | `020_room_conversations` |
+| 021 | `021_operational_projection_progress` |
+
+### Opt-in migration ledgers
+
+| Capability | Application ID | Version | Migration |
+| --- | --- | --- | --- |
+| `actor-conversations` | `@agentplat/rooms-postgres/actor-conversations` | 1 | `actor_private_room_conversations_v1` |
+| `memory-revisions` | `@agentplat/room-memory-revisions` | 1 | `memory-revisions/001_memory_revisions` |
+| `planner-operations` | `@agentplat/planner-operations` | 1 | `planner-operations/001_planner_operations` |
+| `incremental-evidence` | `@agentplat/incremental-evidence` | 1 | `incremental-evidence/001_incremental_evidence` |
+| `room-followup` | `@agentplat/room-followup` | 1 | `room-followup/001_room_followup` |
+
+<!-- END GENERATED MIGRATION INVENTORY -->
+
+The inventory is generated from the package migration registry. After changing
+the registry, build `@agentplat/rooms-postgres` and run
+`node packages/rooms-postgres/scripts/migration-guide.mjs --write` from the
+repository root. The package tests compare the generated inventory with this
+guide in CI.
 
 ## Before upgrading
 
@@ -35,7 +60,9 @@ operational schema. Migrations are additive and must be applied in order by
    versions of `@agentplat/rooms`, `@agentplat/rooms-api` and
    `@agentplat/rooms-postgres`.
 4. Use the same explicit schema for the migration runner and every store.
-5. Check migration status and investigate checksum drift before proceeding.
+5. Run `pnpm --filter @agentplat/rooms-postgres migrate:status` against the target
+   schema to inspect the applied and pending versions. Resolve checksum drift
+   before proceeding.
 
 ## Apply
 
@@ -50,10 +77,42 @@ failed migration transaction does not advance the recorded schema version.
 Re-running `migrate` is the supported recovery path after correcting the
 underlying failure.
 
+For an existing database at 018, the main runner applies 019 (Room Planner) and
+then 020 (native Room conversations). A database on the 1.10.0 Room schema
+already has 020. The main runner verifies its recorded checksums and has no
+pending migrations. Use the same schema for each enabled capability's migration
+runner and workers.
+
+## Check before starting workers
+
+Run the read-only check after applying migrations and before starting workers.
+Supply only the capability names your deployment uses. With no capability
+arguments, the check verifies the main Room ledger.
+
+```sh
+pnpm --filter @agentplat/rooms-postgres migrate:check actor-conversations memory-revisions
+```
+
+Apply optional ledgers explicitly using their package runners:
+
+- `actor-conversations` uses `runRoomConversationMigrations`.
+- `memory-revisions` uses `runMemoryRevisionMigrations`.
+- `planner-operations` uses `runPlannerOperationsMigrations`.
+- `incremental-evidence` uses `runIncrementalEvidenceMigrations`.
+- `room-followup` uses `runRoomFollowupMigrations`.
+
+The check reports the current, available and pending versions and the verified
+SHA-256 checksums recorded for applied migrations. A missing application ledger
+reports current version zero. Exit code 0 means every selected ledger is ready.
+Pending migrations, checksum drift and database errors cause a nonzero exit.
+For application startup, call `checkRoomPostgresMigrationReadiness(pool,
+{ schema, capabilities })` and start workers only when `ready` is true.
+Run the check after migration activity has finished.
+
 ## Application rollout
 
-1. Deploy the coordinated package version after migration 018 is present when adopting purpose governance.
-   Existing instruction-only data is preserved by the additive upgrade.
+1. Deploy the coordinated package version after its main Room ledger and the
+   optional ledgers used by the deployment pass the readiness check.
 2. Start only one worker cohort for each coordination scope during the rollout;
    revision fencing still prevents stale workers from committing.
 3. Confirm that new messages produce both a Room domain event and coordination

@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import {
+  loadRoomMigrations,
+  roomMigrationLedgers,
+  roomMigrationVersion,
+} from "./migration-inventory.js";
 import {
   followupRevisionFollowsV1,
   situationFollowsV1,
@@ -215,30 +219,10 @@ export class PostgresMemoryProposalStoreV1
     ).rows.map((row) => row.record);
   }
 }
-const applicationId = "@agentplat/room-followup";
-async function migrations() {
-  return [
-    {
-      version: 1,
-      name: "001_room_followup",
-      destructiveDown: true,
-      up: await readFile(
-        new URL(
-          "../migrations/room-followup/001_room_followup.up.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-      down: await readFile(
-        new URL(
-          "../migrations/room-followup/001_room_followup.down.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    },
-  ];
-}
+const ledger = roomMigrationLedgers["room-followup"];
+const { applicationId } = ledger;
+const currentMigrationVersion = roomMigrationVersion(ledger.entries.at(-1)!);
+
 export async function runRoomFollowupMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
@@ -246,7 +230,7 @@ export async function runRoomFollowupMigrations(
   return runPostgresMigrations(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export async function getRoomFollowupMigrationStatus(
@@ -256,13 +240,13 @@ export async function getRoomFollowupMigrationStatus(
   return getPostgresMigrationStatus(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export function roomFollowupRollbackConfirmation(
   schema = defaultPostgresSchema,
 ) {
-  return postgresRollbackConfirmation(applicationId, schema, 1);
+  return postgresRollbackConfirmation(applicationId, schema, currentMigrationVersion);
 }
 export async function rollbackRoomFollowupMigrations(
   pool: Pool,
@@ -277,6 +261,6 @@ export async function rollbackRoomFollowupMigrations(
     applicationId,
     ...options,
     createSchema: false,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }

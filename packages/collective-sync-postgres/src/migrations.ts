@@ -14,6 +14,7 @@ const applicationId = "@agentplat/collective-sync-postgres";
 const migrationNames = [
   "001_collective_sync",
   "002_execution_checkpoints",
+  "003_record_canonical_bytes",
 ] as const;
 
 export const migrationDirectory = fileURLToPath(
@@ -70,6 +71,13 @@ async function migrations() {
         AS present
     `,
     },
+    {
+      version: 3,
+      name: migrationNames[2],
+      up: files[4],
+      down: files[5],
+      destructiveDown: true,
+    },
   ] as const;
 }
 
@@ -98,7 +106,7 @@ export async function getMigrationStatus(
 
 export function rollbackConfirmation(
   schema = defaultPostgresSchema,
-  version = 2,
+  version = 3,
 ): string {
   return postgresRollbackConfirmation(applicationId, schema, version);
 }

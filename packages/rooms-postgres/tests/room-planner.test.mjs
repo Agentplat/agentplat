@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import {
   createAgentRoomPlanner,
   RoomService,
+  RoomPlannerCallError,
   AgentRoomPlannerBridge,
   HumanContributionCoordinator,
   InMemoryHumanContributionStore,
@@ -189,6 +190,150 @@ test(
         /already exists/,
       );
       assert.equal((await rooms.getRoomState("t", room.id)).tasks.length, 1);
+    } finally {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+    }
+  },
+);
+
+test(
+  "pending pages advance busy Rooms under overlapping worker sweeps",
+  { skip: process.env.AGENTPLAT_POSTGRES_TEST !== "1" },
+  async (t) => {
+    const schema = `planner_${randomUUID().replaceAll("-", "")}`;
+    const pool = createPostgresPool();
+    try {
+      await runMigrations(pool, { schema, createSchema: true });
+      const rooms = new RoomService({
+        repository: new PostgresRoomRepository(pool, { schema }),
+      });
+      const store = new PostgresRoomPlannerStore(pool, { schema });
+      const now = new Date("2026-10-15T00:00:00Z");
+      const usage = { costMicros: 1, inputTokens: 1, outputTokens: 1 };
+      const ports = {
+        store,
+        clock: () => now,
+        authorize: async () => {},
+        reservationMicros: { reason: 10, task: 10, review: 10, direct: 10 },
+        resolveEvent: async (_, id) => ({
+          id,
+          kind: "message",
+          actorId: "owner",
+          content: "Synthetic work",
+          ...(id === "direct" ? { targetParticipantIds: ["agent"] } : {}),
+        }),
+        route: async (_, event) => event.targetParticipantIds ?? [],
+        context: async () => ({}),
+        reasoner: {
+          propose: async ({ event, feedback }) => {
+            if (event.id === "retry" && !feedback?.length)
+              throw new RoomPlannerCallError("Try again", usage, true);
+            return {
+              proposal: { kind: "respond", content: "Complete" },
+              usage,
+            };
+          },
+        },
+        execute: async () => ({
+          result: { kind: "result", content: "Complete", evidence: [] },
+          usage,
+        }),
+        verify: async () => assert.fail("No work requires verification"),
+        deliver: async () => {},
+      };
+      const workers = [
+        createAgentRoomPlanner(ports),
+        createAgentRoomPlanner(ports),
+      ];
+      const makeRoom = async (tenantId, mode = "execute") => {
+        const room = await rooms.createRoom(tenantId, {
+          title: "Planner",
+          goal: "Verify",
+        });
+        const scope = { tenantId, roomId: room.id };
+        await workers[0].configure(scope, { mode, budgetLimitMicros: 100 });
+        return scope;
+      };
+      const first = await makeRoom("a");
+      await makeRoom("b");
+      const second = await makeRoom("c");
+      const delayed = await makeRoom("d", "drain");
+      const delayedState = await store.load(delayed);
+      delayedState.notifications.push({
+        id: "later",
+        content: "Deferred",
+        delivered: false,
+        deliveryRetry: {
+          failures: 1,
+          nextAttemptAt: "2026-10-15T00:00:01.000Z",
+          lastFailure: "delivery",
+        },
+      });
+      assert.ok(await store.compareAndSet(0, { ...delayedState, revision: 1 }));
+      await workers[0].acceptEvent(first, "message");
+      await workers[0].acceptEvent(second, "direct");
+      assert.equal((await store.list()).length, 4);
+      assert.deepEqual(await store.listPending({ limit: 1, now }), [first]);
+      assert.deepEqual(
+        await store.listPending({ after: first, limit: 1, now }),
+        [second],
+      );
+      assert.deepEqual(
+        await store.listPending({ after: second, limit: 1, now }),
+        [],
+      );
+      assert.deepEqual(
+        await store.listPending({
+          after: second,
+          limit: 1,
+          now: new Date(+now + 1_000),
+        }),
+        [delayed],
+      );
+
+      async function sweep(worker) {
+        let after;
+        for (;;) {
+          const [scope] = await store.listPending({ after, limit: 1, now });
+          if (!scope) return;
+          await worker.runOnce(scope);
+          after = scope;
+        }
+      }
+      let collisions = 0;
+      let attempts = 0;
+      const compareAndSet = store.compareAndSet.bind(store);
+      store.compareAndSet = async (...args) => {
+        attempts++;
+        const saved = await compareAndSet(...args);
+        if (!saved) collisions++;
+        return saved;
+      };
+      for (let pass = 0; pass < 2; pass++)
+        await Promise.all(workers.map(sweep));
+      t.diagnostic(
+        `${collisions} failed CAS writes across ${attempts} attempts in overlapping sweeps`,
+      );
+      for (const scope of [first, second]) {
+        const state = await store.load(scope);
+        assert.equal(state.operations.length, 1);
+        assert.ok(state.notifications[0].delivered);
+      }
+      assert.deepEqual(await store.listPending({ limit: 3, now }), []);
+
+      await workers[0].acceptEvent(first, "retry");
+      await workers[0].runOnce(first);
+      assert.deepEqual(await store.listPending({ limit: 3, now }), [first]);
+      await workers[0].runOnce(first);
+      await workers[0].runOnce(first);
+      assert.equal(
+        (await store.load(first)).operations.filter(
+          ({ eventId }) => eventId === "retry",
+        ).length,
+        2,
+      );
+      assert.deepEqual(await store.listPending({ limit: 3, now }), []);
     } finally {
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await pool.end();

@@ -9,7 +9,6 @@ import type { RoomConversationReference } from "./conversations.js";
 import type {
   RoomPlannerScope,
   RoomPlannerState,
-  RoomPlannerStore,
   RoomPlannerPorts,
   RoomPlannerOperation,
   RoomPlannerProposal,
@@ -21,11 +20,22 @@ import type {
   PlannerInitiativeAdmissionV1,
   PlannerInitiativeObservationV1,
 } from "./room-planner-contracts.js";
+import {
+  roomPlannerBudget,
+  roomPlannerCommittedMicros,
+} from "./room-planner-budget.js";
+import {
+  fail,
+  integer,
+  text,
+  validateRoomPlannerEvent,
+  validateRoomPlannerProposal,
+} from "./room-planner-validation.js";
 export * from "./room-planner-contracts.js";
+export { roomPlannerBudget } from "./room-planner-budget.js";
+export { InMemoryRoomPlannerStore } from "./room-planner-store.js";
+export { validateRoomPlannerProposal } from "./room-planner-validation.js";
 
-function fail(message: string): never {
-  throw new AgentPlatError("VALIDATION_ERROR", message);
-}
 function repairable(message: string): never {
   throw new AgentPlatError("VALIDATION_ERROR", message, {
     details: { plannerRepair: "fresh_task_identity" },
@@ -37,19 +47,6 @@ function conflict(): never {
     "Planner state changed; retry the operation",
   );
 }
-function integer(n: number, positive = false) {
-  if (!Number.isSafeInteger(n) || n < (positive ? 1 : 0))
-    fail("Expected bounded integer");
-}
-function text(s: string) {
-  if (
-    typeof s !== "string" ||
-    !s.trim() ||
-    s.length > 32_000 ||
-    /[\uD800-\uDFFF]/u.test(s)
-  )
-    fail("Expected bounded nonempty text");
-}
 function same(a: unknown, b: unknown) {
   return canonicalPlannerJson(a) === canonicalPlannerJson(b);
 }
@@ -60,46 +57,73 @@ function responseConversation(
     ? { threadId: event.threadId, replyToMessageId: event.messageId }
     : conversationReference(event);
 }
-export function roomPlannerBudget(state: RoomPlannerState) {
-  const spentMicros = state.operations.reduce(
-    (n, op) => n + (op.usage?.costMicros ?? 0),
-    0,
-  );
-  const reservedMicros = state.operations
-    .filter((op) => op.status === "running" || op.status === "uncertain")
-    .reduce((n, op) => n + op.reservedMicros, 0);
-  return {
-    spentMicros,
-    reservedMicros,
-    availableMicros: state.budgetLimitMicros - spentMicros - reservedMicros,
+function groupOperations(
+  operations: RoomPlannerOperation[],
+  keyOf: (op: RoomPlannerOperation) => string | undefined,
+) {
+  const groups = new Map<string, RoomPlannerOperation[]>();
+  for (const op of operations) {
+    const key = keyOf(op);
+    if (key === undefined) continue;
+    const group = groups.get(key);
+    if (group) group.push(op);
+    else groups.set(key, [op]);
+  }
+  return groups;
+}
+
+function taskOperations(operations: RoomPlannerOperation[]) {
+  const tasks = new Map<string, RoomPlannerOperation>();
+  for (const op of operations)
+    if (op.kind === "task" && op.taskId !== undefined && !tasks.has(op.taskId))
+      tasks.set(op.taskId, op);
+  return tasks;
+}
+
+function orderObjectives(state: RoomPlannerState) {
+  const objectives = state.objectives
+    .filter((o) => o.status === "active")
+    .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
+  const priorities = new Map(objectives.map((o) => [o.id, o.priority]));
+  const lastByPriority = new Map<number, string>();
+  const remember = (id: string | undefined) => {
+    if (id === undefined) return;
+    const priority = priorities.get(id);
+    if (priority !== undefined && !lastByPriority.has(priority))
+      lastByPriority.set(priority, id);
   };
+  // Keep the saved cursor for its priority. Older reservations locate the
+  // latest admission in each other priority group, including after a restart.
+  remember(state.lastScheduledObjectiveId);
+  for (let index = state.operations.length - 1; index >= 0; index--) {
+    const op = state.operations[index];
+    if (op.kind === "task" || op.kind === "review") remember(op.objectiveId);
+  }
+  const groups = new Map<number, RoomPlannerObjective[]>();
+  for (const objective of objectives) {
+    const group = groups.get(objective.priority);
+    if (group) group.push(objective);
+    else groups.set(objective.priority, [objective]);
+  }
+  return [...groups].flatMap(([priority, group]) => {
+    const cursor = lastByPriority.get(priority);
+    const next = group.findIndex((o) => o.id === cursor) + 1;
+    return [...group.slice(next), ...group.slice(0, next)];
+  });
 }
-export class InMemoryRoomPlannerStore implements RoomPlannerStore {
-  private states = new Map<string, RoomPlannerState>();
-  private key(s: RoomPlannerScope) {
-    return JSON.stringify([s.tenantId, s.roomId]);
-  }
-  async load(scope: RoomPlannerScope) {
-    const s = this.states.get(this.key(scope));
-    return s && structuredClone(s);
-  }
-  async compareAndSet(expected: number | null, state: RoomPlannerState) {
-    const old = this.states.get(this.key(state));
-    if (
-      (old?.revision ?? null) !== expected ||
-      state.revision !== (expected === null ? 0 : expected + 1)
-    )
-      return false;
-    this.states.set(this.key(state), structuredClone(state));
-    return true;
-  }
-  async list() {
-    return [...this.states.values()].map(({ tenantId, roomId }) => ({
-      tenantId,
-      roomId,
-    }));
-  }
-}
+
+type PlannerOperationInput = Omit<
+  RoomPlannerOperation,
+  "status" | "reservedMicros" | "startedAt" | "expiresAt"
+>;
+type PlannerInvocation = (call: RoomPlannerCall) => Promise<{
+  usage: RoomPlannerUsage;
+  result?: RoomPlannerOperation["result"];
+  proposal?: RoomPlannerProposal;
+  review?: RoomPlannerOperation["review"];
+  error?: string;
+  retryableReasoning?: boolean;
+}>;
 
 /** Durable Room coordination. Every external call is reserved and journaled before invocation. */
 export class AgentRoomPlanner {
@@ -176,7 +200,7 @@ export class AgentRoomPlanner {
     this.validateInitiative(scope, input.admission);
     return this.change(scope, (state) => {
       const prior = state.initiatives?.find((item) => item.id === id);
-      if (prior) return; // A concurrent ID-only observation already owns the immutable snapshot.
+      if (prior) return false; // A concurrent ID-only observation already owns the immutable snapshot.
       const items = (state.initiatives ??= []);
       for (const older of items) {
         if (
@@ -214,7 +238,7 @@ export class AgentRoomPlanner {
         const blocked = current.initiatives!.find(
           (candidate) => candidate.id === id,
         )!;
-        if (blocked.status !== "eligible") return;
+        if (blocked.status !== "eligible") return false;
         blocked.status = "suppressed";
         blocked.stopReason =
           blocked.admission.scope.expiresAt <= this.now()
@@ -253,7 +277,7 @@ export class AgentRoomPlanner {
       const selected = current.initiatives?.find(
         (candidate) => candidate.id === id,
       )!;
-      if (selected.status === "selected") return;
+      if (selected.status === "selected") return false;
       if (
         selected.status !== "eligible" ||
         current.mode !== "execute" ||
@@ -371,19 +395,23 @@ export class AgentRoomPlanner {
   }
   private stopInitiative(state: RoomPlannerState, id: string, reason: string) {
     const item = this.initiative(state, id);
+    let changed = item.stopReason === undefined;
     item.stopReason ??= reason;
     const objective = state.objectives.find((o) => o.initiativeId === id);
     if (objective?.status === "active") {
+      changed = true;
       objective.status = "waiting";
       objective.revision++;
       objective.controlRevision++;
     }
-    for (const event of state.events)
-      if (
-        event.initiativeId === id &&
-        !state.handledEventIds?.includes(event.id)
-      )
-        (state.handledEventIds ??= []).push(event.id);
+    const handled = new Set(state.handledEventIds);
+    for (const event of state.events) {
+      if (event.initiativeId !== id || handled.has(event.id)) continue;
+      (state.handledEventIds ??= []).push(event.id);
+      handled.add(event.id);
+      changed = true;
+    }
+    if (!changed) return false;
   }
   private initiative(state: RoomPlannerState, id: string) {
     const item = state.initiatives?.find((candidate) => candidate.id === id);
@@ -542,6 +570,13 @@ export class AgentRoomPlanner {
           budget.spentMicros + budget.reservedMicros
         )
           fail("Budget cannot discard committed usage or reservations");
+        if (
+          state.mode === input.mode &&
+          state.budgetLimitMicros === input.budgetLimitMicros &&
+          state.concurrency === concurrency &&
+          state.sharedBudgetBinding === this.ports.sharedBudget?.bindingId
+        )
+          return false;
         state.mode = input.mode;
         state.budgetLimitMicros = input.budgetLimitMicros;
         state.concurrency = concurrency;
@@ -573,49 +608,7 @@ export class AgentRoomPlanner {
     const event = structuredClone(
       await this.ports.resolveEvent(scope, eventId),
     );
-    if (event.id !== eventId) fail("Event identity mismatch");
-    if (event.initiativeId !== undefined)
-      fail("Initiative authority cannot be supplied in an event");
-    text(event.id);
-    text(event.actorId);
-    text(event.content);
-    if (
-      ![
-        "message",
-        "result",
-        "specialist",
-        "resume",
-        "external",
-        "timer",
-      ].includes(event.kind)
-    )
-      fail("Invalid Planner event kind");
-    validateConversationReference(event);
-    if (event.messageId !== undefined) text(event.messageId);
-    if (event.kind === "message" && event.threadId && !event.messageId)
-      fail("Threaded messages require a persisted messageId");
-    if (event.targetParticipantIds !== undefined) {
-      if (
-        !Array.isArray(event.targetParticipantIds) ||
-        (event.kind !== "message" && event.targetParticipantIds.length > 0) ||
-        event.targetParticipantIds.length > 16 ||
-        new Set(event.targetParticipantIds).size !==
-          event.targetParticipantIds.length
-      )
-        fail("Only owner messages can directly address participants");
-      event.targetParticipantIds.forEach(text);
-    }
-    if (["external", "timer"].includes(event.kind) && !event.provenance)
-      fail("External and timer events require provenance");
-    if (event.provenance) {
-      text(event.provenance.source);
-      text(event.provenance.eventId);
-      if (
-        typeof event.provenance.occurredAt !== "string" ||
-        !Number.isFinite(Date.parse(event.provenance.occurredAt))
-      )
-        fail("Invalid event occurrence time");
-    }
+    validateRoomPlannerEvent(eventId, event);
     await this.assertConversation(scope, event);
     if (event.kind === "message" && event.threadId && event.messageId)
       await this.assertConversation(scope, {
@@ -638,9 +631,12 @@ export class AgentRoomPlanner {
         ? { ...event, initiativeId: objective.initiativeId }
         : event;
       const prior = state.events.find((e) => e.id === event.id);
-      if (prior && !same(prior, boundEvent))
-        fail("Event identity reused with different content");
-      if (!prior) state.events.push(structuredClone(boundEvent));
+      if (prior) {
+        if (!same(prior, boundEvent))
+          fail("Event identity reused with different content");
+        return false;
+      }
+      state.events.push(structuredClone(boundEvent));
     });
   }
   private async assertConversation(
@@ -725,11 +721,12 @@ export class AgentRoomPlanner {
     let state = await this.get(scope);
     this.assertBudgetBinding(state);
     // Recovery never silently repeats an ambiguous model/tool call.
-    for (const op of state.operations.filter(
+    const recoverable = state.operations.filter(
       (op) =>
         op.status === "uncertain" ||
         (op.status === "running" && op.expiresAt <= this.now()),
-    )) {
+    );
+    for (const op of recoverable) {
       const recovered = await this.ports.reconcile?.(scope, op);
       if (recovered) await this.settle(scope, op.id, recovered);
       else {
@@ -740,24 +737,26 @@ export class AgentRoomPlanner {
         if (op.status === "running")
           await this.change(scope, (s) => {
             const current = s.operations.find((x) => x.id === op.id)!;
-            if (current.status === "running") current.status = "uncertain";
+            if (current.status !== "running") return false;
+            current.status = "uncertain";
           });
       }
     }
-    state = await this.get(scope);
+    if (recoverable.length) state = await this.get(scope);
     // Persist terminal permission/expiry stops, rather than throwing on every worker tick.
-    for (const item of state.initiatives ?? []) {
-      if (
-        item.status !== "selected" ||
-        state.mode !== "execute" ||
-        item.stopReason ||
-        state.objectives.some(
-          (objective) =>
-            objective.initiativeId === item.id &&
-            ["completed", "paused"].includes(objective.status),
-        )
-      )
-        continue;
+    const inactiveInitiatives = new Set(
+      state.objectives
+        .filter((o) => o.status === "completed" || o.status === "paused")
+        .map((o) => o.initiativeId),
+    );
+    const initiatives = (state.initiatives ?? []).filter(
+      (item) =>
+        item.status === "selected" &&
+        state.mode === "execute" &&
+        !item.stopReason &&
+        !inactiveInitiatives.has(item.id),
+    );
+    for (const item of initiatives) {
       try {
         await this.assertInitiative(scope, item, "call");
       } catch (error) {
@@ -772,62 +771,43 @@ export class AgentRoomPlanner {
         );
       }
     }
-    state = await this.get(scope);
-    for (const note of state.notifications.filter((n) => !n.delivered)) {
-      if (note.initiativeId) {
-        try {
-          await this.assertInitiative(
-            scope,
-            this.initiative(await this.get(scope), note.initiativeId),
-            "publish",
-          );
-        } catch (error) {
-          await this.change(scope, (current) => {
-            const stored = current.notifications.find((n) => n.id === note.id)!;
-            stored.delivered = true;
-            stored.suppressedReason =
-              error instanceof Error
-                ? error.message
-                : "Initiative publication denied";
-          });
-          continue;
-        }
-      }
-      await this.ports.authorize(scope, "deliver");
-      await this.ports.deliver(scope, note);
-      await this.change(scope, (s) => {
-        s.notifications.find((n) => n.id === note.id)!.delivered = true;
-      });
-    }
-    if (state.mode === "drain" || signal?.aborted) return this.get(scope);
+    if (initiatives.length) state = await this.get(scope);
+    const hasPendingNotices = state.notifications.some(
+      (note) => !note.delivered,
+    );
+    if (hasPendingNotices)
+      await this.deliverNotifications(scope, state, signal);
+    if (state.mode === "drain" || signal?.aborted)
+      return hasPendingNotices ? this.get(scope) : state;
+
+    const operationsByEvent = groupOperations(
+      state.operations,
+      (op) => op.eventId,
+    );
+    const operationIds = new Set(state.operations.map((op) => op.id));
+    const handled = new Set(state.handledEventIds);
+    const pausedInitiatives = new Set(
+      state.objectives
+        .filter((o) => o.status === "paused")
+        .map((o) => o.initiativeId),
+    );
     const pending = state.events.find((event) => {
-      if (state.handledEventIds?.includes(event.id)) return false;
-      if (event.initiativeId && state.mode !== "execute") return false;
+      if (handled.has(event.id)) return false;
       if (
         event.initiativeId &&
-        state.objectives.some(
-          (objective) =>
-            objective.initiativeId === event.initiativeId &&
-            objective.status === "paused",
-        )
+        (state.mode !== "execute" || pausedInitiatives.has(event.initiativeId))
       )
         return false;
       if (event.targetParticipantIds?.length)
         return event.targetParticipantIds.some(
           (id) =>
-            !state.operations.some(
-              (operation) =>
-                operation.id ===
-                `direct:${encodeURIComponent(event.id)}:${encodeURIComponent(id)}`,
+            !operationIds.has(
+              `direct:${encodeURIComponent(event.id)}:${encodeURIComponent(id)}`,
             ),
         );
-      const previous = state.operations.filter(
-        (operation) => operation.eventId === event.id,
-      );
-      if (!previous.length) return true;
-      const attempts = previous.filter(
-        (operation) => operation.kind === "reason",
-      );
+      const previous = operationsByEvent.get(event.id);
+      if (!previous) return true;
+      const attempts = previous.filter((op) => op.kind === "reason");
       const last = attempts.at(-1);
       return (
         !!last &&
@@ -848,8 +828,8 @@ export class AgentRoomPlanner {
       )
     ) {
       await this.change(scope, (current) => {
-        if (!current.handledEventIds?.includes(pending.id))
-          (current.handledEventIds ??= []).push(pending.id);
+        if (current.handledEventIds?.includes(pending.id)) return false;
+        (current.handledEventIds ??= []).push(pending.id);
       });
     } else if (pending) {
       const targets = await this.ports.route(scope, structuredClone(pending));
@@ -865,9 +845,12 @@ export class AgentRoomPlanner {
       for (const id of targets) await this.ports.authorize(scope, "direct", id);
       if (targets.length && state.mode === "observe") {
         await this.change(scope, (s) => {
+          const recorded = new Set(s.operations.map((op) => op.id));
+          let changed = false;
           for (const participantId of targets) {
             const id = `direct:${encodeURIComponent(pending!.id)}:${encodeURIComponent(participantId)}`;
-            if (s.operations.some((op) => op.id === id)) continue;
+            if (recorded.has(id)) continue;
+            changed = true;
             s.operations.push({
               id,
               kind: "direct",
@@ -891,6 +874,7 @@ export class AgentRoomPlanner {
               disposition: "observed",
             });
           }
+          if (!changed) return false;
         });
       } else if (targets.length) {
         // Explicit references bypass planning. Each selected agent retains its identity.
@@ -938,10 +922,17 @@ export class AgentRoomPlanner {
               (objective) => objective.initiativeId === pending.initiativeId,
             )
           : state.objectives;
+        const attempts = (operationsByEvent.get(pending.id) ?? []).filter(
+          (op) => op.kind === "reason",
+        );
+        const operationsByObjective = groupOperations(
+          state.operations,
+          (op) => op.objectiveId,
+        );
         await this.call(
           scope,
           {
-            id: `reason:${encodeURIComponent(pending.id)}:attempt:${state.operations.filter((op) => op.kind === "reason" && op.eventId === pending.id).length + 1}`,
+            id: `reason:${encodeURIComponent(pending.id)}:attempt:${attempts.length + 1}`,
             kind: "reason",
             ...(pending.initiativeId
               ? { initiativeId: pending.initiativeId }
@@ -980,15 +971,14 @@ export class AgentRoomPlanner {
                     planId: operation.planId!,
                     review: operation.review!,
                   })),
-                progress: reasonObjectives.flatMap((o) =>
-                  o.plans
+                progress: reasonObjectives.flatMap((o) => {
+                  const taskRecords = taskOperations(
+                    operationsByObjective.get(o.id) ?? [],
+                  );
+                  return o.plans
                     .find((p) => p.id === o.activePlanId)!
                     .tasks.map((task) => {
-                      const operation = this.taskOperation(
-                        state,
-                        o.id,
-                        task.id,
-                      );
+                      const operation = taskRecords.get(task.id);
                       return {
                         objectiveId: o.id,
                         planId: o.activePlanId,
@@ -998,16 +988,10 @@ export class AgentRoomPlanner {
                         evidence: operation?.result?.evidence,
                         error: operation?.error,
                       };
-                    }),
-                ),
-                feedback: state.operations
-                  .filter(
-                    (op) =>
-                      op.kind === "reason" &&
-                      op.eventId === pending.id &&
-                      op.status === "rejected" &&
-                      op.error,
-                  )
+                    });
+                }),
+                feedback: attempts
+                  .filter((op) => op.status === "rejected" && op.error)
                   .slice(-2)
                   .map((op) => ({ proposal: op.proposal, reason: op.error! })),
               },
@@ -1016,33 +1000,51 @@ export class AgentRoomPlanner {
         );
       }
     }
-    state = await this.get(scope);
+    if (pending || hasPendingNotices) state = await this.get(scope);
     if (state.mode !== "execute" || signal?.aborted) return state;
-    const objectives = state.objectives
-      .filter((o) => o.status === "active")
-      .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
-    // Rotate equal-priority objectives while retaining the user's explicit priorities.
-    const last = objectives.findIndex(
-      (o) => o.id === state.lastScheduledObjectiveId,
+    const objectives = orderObjectives(state);
+    if (!objectives.length) return state;
+    const operationsByObjective = groupOperations(
+      state.operations,
+      (op) => op.objectiveId,
     );
-    if (
-      last >= 0 &&
-      objectives.every((o) => o.priority === objectives[0].priority)
-    )
-      objectives.push(...objectives.splice(0, last + 1));
+    const currentOperationIds =
+      pending || hasPendingNotices
+        ? new Set(state.operations.map((op) => op.id))
+        : operationIds;
+
     const jobs: Promise<void>[] = [];
+    let reservationQueue = Promise.resolve();
+    let claimed = 0;
+    const schedule = (
+      input: PlannerOperationInput,
+      invoke: PlannerInvocation,
+    ) => {
+      // Claim in priority order. Provider work can still run in parallel.
+      const reservation = reservationQueue.then(async () => {
+        if (claimed >= state.concurrency || signal?.aborted) return false;
+        const admitted = await this.claimCall(scope, input);
+        if (admitted) claimed++;
+        return admitted;
+      });
+      reservationQueue = reservation.then(
+        () => undefined,
+        () => undefined,
+      );
+      jobs.push(this.call(scope, input, signal, invoke, reservation));
+    };
     for (const o of objectives) {
+      const objectiveOperations = operationsByObjective.get(o.id) ?? [];
       if (
-        state.operations.some(
-          (op) =>
-            op.objectiveId === o.id &&
-            ["running", "uncertain"].includes(op.status),
+        objectiveOperations.some(
+          (op) => op.status === "running" || op.status === "uncertain",
         )
       )
         continue;
       const plan = o.plans.find((p) => p.id === o.activePlanId)!;
       const tasks = plan.tasks;
-      const results = tasks.map((t) => this.taskOperation(state, o.id, t.id));
+      const taskRecords = taskOperations(objectiveOperations);
+      const results = tasks.map((t) => taskRecords.get(t.id));
       if (
         tasks.length &&
         results.every(
@@ -1050,143 +1052,182 @@ export class AgentRoomPlanner {
         )
       ) {
         if (
-          state.operations.some(
+          objectiveOperations.some(
             (operation) =>
               operation.kind === "review" &&
-              operation.objectiveId === o.id &&
               operation.planId === plan.id &&
               operation.controlRevision === o.controlRevision,
           )
         )
           continue;
         const reviewId = `review:${encodeURIComponent(o.id)}:${encodeURIComponent(plan.id)}:${o.revision}`;
-        if (!state.operations.some((op) => op.id === reviewId))
-          jobs.push(
-            this.call(
-              scope,
-              {
-                id: reviewId,
-                kind: "review",
-                ...(o.initiativeId ? { initiativeId: o.initiativeId } : {}),
-                objectiveId: o.id,
-                planId: plan.id,
-                controlRevision: o.controlRevision,
-                objectiveRevision: o.revision,
-                ...conversationReference(o),
-              },
-              signal,
-              (call) =>
-                (o.initiativeId
-                  ? this.ports.initiatives!.verify.bind(this.ports.initiatives!)
-                  : this.ports.verify.bind(this.ports))(
-                  scope,
-                  o,
-                  results as RoomPlannerOperation[],
-                  call,
-                ),
-            ),
+        if (!currentOperationIds.has(reviewId))
+          schedule(
+            {
+              id: reviewId,
+              kind: "review",
+              ...(o.initiativeId ? { initiativeId: o.initiativeId } : {}),
+              objectiveId: o.id,
+              planId: plan.id,
+              controlRevision: o.controlRevision,
+              objectiveRevision: o.revision,
+              ...conversationReference(o),
+            },
+            (call) =>
+              (o.initiativeId
+                ? this.ports.initiatives!.verify.bind(this.ports.initiatives!)
+                : this.ports.verify.bind(this.ports))(
+                scope,
+                o,
+                results as RoomPlannerOperation[],
+                call,
+              ),
           );
       } else {
         for (const task of tasks) {
-          if (this.taskOperation(state, o.id, task.id)) continue;
+          if (taskRecords.get(task.id)) continue;
           if (
             !task.dependencies.every((id) => {
-              const op = this.taskOperation(state, o.id, id);
+              const op = taskRecords.get(id);
               return op?.status === "completed" && op.result?.kind === "result";
             })
           )
             continue;
-          jobs.push(
-            this.call(
-              scope,
-              {
-                id: `task:${encodeURIComponent(o.id)}:${encodeURIComponent(task.id)}`,
-                kind: "task",
-                ...(o.initiativeId ? { initiativeId: o.initiativeId } : {}),
-                objectiveId: o.id,
-                planId: plan.id,
-                taskId: task.id,
-                participantId: task.participantId,
-                controlRevision: o.controlRevision,
-                objectiveRevision: o.revision,
-                ...conversationReference(task),
-              },
-              signal,
-              async (call) => {
-                if (!o.initiativeId)
-                  await this.ports.materialize?.(
-                    scope,
-                    o,
-                    plan,
-                    tasks.map((t) => ({
-                      stepId: t.id,
-                      kind: "agent_task",
-                      participantId: t.participantId,
-                      instruction: t.instruction,
-                      expectedOutput: t.expectedOutput,
-                      expectedArtifactKind: "report",
-                      dependencies: t.dependencies,
-                      actionLevel: t.actionLevel,
-                      ...conversationReference(t),
-                    })),
-                  );
-                return o.initiativeId
-                  ? this.ports.initiatives!.execute(scope, task, o, call)
-                  : this.ports.execute(scope, task, o, call);
-              },
-            ),
+          schedule(
+            {
+              id: `task:${encodeURIComponent(o.id)}:${encodeURIComponent(task.id)}`,
+              kind: "task",
+              ...(o.initiativeId ? { initiativeId: o.initiativeId } : {}),
+              objectiveId: o.id,
+              planId: plan.id,
+              taskId: task.id,
+              participantId: task.participantId,
+              controlRevision: o.controlRevision,
+              objectiveRevision: o.revision,
+              ...conversationReference(task),
+            },
+            async (call) => {
+              if (!o.initiativeId)
+                await this.ports.materialize?.(
+                  scope,
+                  o,
+                  plan,
+                  tasks.map((t) => ({
+                    stepId: t.id,
+                    kind: "agent_task",
+                    participantId: t.participantId,
+                    instruction: t.instruction,
+                    expectedOutput: t.expectedOutput,
+                    expectedArtifactKind: "report",
+                    dependencies: t.dependencies,
+                    actionLevel: t.actionLevel,
+                    ...conversationReference(t),
+                  })),
+                );
+              return o.initiativeId
+                ? this.ports.initiatives!.execute(scope, task, o, call)
+                : this.ports.execute(scope, task, o, call);
+            },
           );
           // One task per objective per pass gives other objectives access to the shared slots.
           break;
         }
       }
     }
+    if (!jobs.length) return state;
     await Promise.all(jobs);
     return this.get(scope);
   }
-  private taskOperation(
-    state: RoomPlannerState,
-    objectiveId: string,
-    taskId: string,
-  ) {
-    return state.operations.find(
-      (op) =>
-        op.kind === "task" &&
-        op.objectiveId === objectiveId &&
-        op.taskId === taskId,
-    );
-  }
-  private async call(
+  private async deliverNotifications(
     scope: RoomPlannerScope,
-    input: Omit<
-      RoomPlannerOperation,
-      "status" | "reservedMicros" | "startedAt" | "expiresAt"
-    >,
-    signal: AbortSignal | undefined,
-    invoke: (call: RoomPlannerCall) => Promise<{
-      usage: RoomPlannerUsage;
-      result?: RoomPlannerOperation["result"];
-      proposal?: RoomPlannerProposal;
-      review?: RoomPlannerOperation["review"];
-      error?: string;
-      retryableReasoning?: boolean;
-    }>,
+    state: RoomPlannerState,
+    signal?: AbortSignal,
   ) {
-    this.assertBudgetBinding(await this.get(scope));
+    const blocked = new Set<string | undefined>();
+    for (const { deliveryRetry, ...note } of state.notifications) {
+      if (signal?.aborted) return;
+      if (note.delivered) continue;
+      const recipient = this.ports.notificationRecipientKey
+        ? this.ports.notificationRecipientKey(scope, note)
+        : note.threadId;
+      if (blocked.has(recipient)) continue;
+      if (deliveryRetry && deliveryRetry.nextAttemptAt > this.now()) {
+        blocked.add(recipient);
+        continue;
+      }
+      if (note.initiativeId) {
+        try {
+          await this.assertInitiative(
+            scope,
+            this.initiative(await this.get(scope), note.initiativeId),
+            "publish",
+          );
+        } catch (error) {
+          await this.change(scope, (current) => {
+            const stored = current.notifications.find((n) => n.id === note.id)!;
+            if (stored.delivered) return false;
+            stored.delivered = true;
+            stored.suppressedReason =
+              error instanceof Error
+                ? error.message
+                : "Initiative publication denied";
+          });
+          continue;
+        }
+      }
+      let failure: "authorization" | "delivery" = "authorization";
+      try {
+        await this.ports.authorize(scope, "deliver");
+        failure = "delivery";
+        await this.ports.deliver(scope, note);
+      } catch {
+        blocked.add(recipient);
+        await this.change(scope, (s) => {
+          const stored = s.notifications.find((n) => n.id === note.id)!;
+          const previous = stored.deliveryRetry;
+          if (
+            stored.delivered ||
+            previous?.failures !== deliveryRetry?.failures
+          )
+            return false;
+          const failures = (previous?.failures ?? 0) + 1;
+          stored.deliveryRetry = {
+            failures,
+            nextAttemptAt: new Date(
+              Date.parse(this.now()) + 1_000 * 2 ** Math.min(failures - 1, 8),
+            ).toISOString(),
+            lastFailure: failure,
+          };
+        });
+        continue;
+      }
+      await this.change(scope, (s) => {
+        const stored = s.notifications.find((n) => n.id === note.id)!;
+        if (stored.delivered) return false;
+        stored.delivered = true;
+      });
+    }
+  }
+  private async claimCall(
+    scope: RoomPlannerScope,
+    input: PlannerOperationInput,
+  ) {
+    await this.ports.authorize(scope, "read");
     let claimed = false;
     await this.change(
       scope,
       (s) => {
+        this.assertBudgetBinding(s);
         if (s.operations.some((op) => op.id === input.id) || s.mode === "drain")
-          return;
-        if (s.mode === "observe" && input.kind !== "reason") return;
-        if (input.initiativeId && s.mode !== "execute") return;
+          return false;
+        if (s.mode === "observe" && input.kind !== "reason") return false;
+        if (input.initiativeId && s.mode !== "execute") return false;
         if (
           s.operations.filter((op) =>
             ["running", "uncertain"].includes(op.status),
           ).length >= s.concurrency
         )
-          return;
+          return false;
         if (
           input.kind === "reason" &&
           s.operations.some(
@@ -1195,7 +1236,7 @@ export class AgentRoomPlanner {
               ["running", "uncertain"].includes(op.status),
           )
         )
-          return;
+          return false;
         if (input.objectiveId) {
           const o = this.objective(s, input.objectiveId);
           if (
@@ -1203,7 +1244,7 @@ export class AgentRoomPlanner {
             o.controlRevision !== input.controlRevision ||
             o.activePlanId !== input.planId
           )
-            return;
+            return false;
         }
         const reserve = this.ports.reservationMicros[input.kind];
         if (input.initiativeId) {
@@ -1212,15 +1253,7 @@ export class AgentRoomPlanner {
             (op) => op.initiativeId === item.id,
           );
           const ceiling = item.admission.scope;
-          const committed = operations.reduce(
-            (total, op) =>
-              total +
-              (op.usage?.costMicros ?? 0) +
-              (["running", "uncertain"].includes(op.status)
-                ? op.reservedMicros
-                : 0),
-            0,
-          );
+          const committed = roomPlannerCommittedMicros(operations);
           let reason = item.stopReason;
           if (
             !reason &&
@@ -1231,10 +1264,7 @@ export class AgentRoomPlanner {
             reason = "model_call_ceiling";
           if (!reason && committed + reserve > ceiling.maximumCostMicros)
             reason = "cost_ceiling";
-          if (reason) {
-            this.stopInitiative(s, item.id, reason);
-            return;
-          }
+          if (reason) return this.stopInitiative(s, item.id, reason);
           // One investigation per Room, including another replica's ambiguous provider dispatch.
           if (
             s.operations.some(
@@ -1253,21 +1283,22 @@ export class AgentRoomPlanner {
                 ),
             )
           )
-            return;
+            return false;
         }
         if (roomPlannerBudget(s).availableMicros < reserve) {
-          if (input.initiativeId) return;
           const id = `budget:${s.budgetLimitMicros}`;
           if (
-            !s.operations.some((op) => op.status === "running") &&
-            !s.notifications.some((n) => n.id === id)
+            input.initiativeId ||
+            s.operations.some((op) => op.status === "running") ||
+            s.notifications.some((n) => n.id === id)
           )
-            s.notifications.push({
-              id,
-              content:
-                "The shared Room budget is insufficient for another call. Work is saved; increase the total budget to continue.",
-              delivered: false,
-            });
+            return false;
+          s.notifications.push({
+            id,
+            content:
+              "The shared Room budget is insufficient for another call. Work is saved; increase the total budget to continue.",
+            delivered: false,
+          });
           return;
         }
         s.operations.push({
@@ -1288,7 +1319,17 @@ export class AgentRoomPlanner {
         claimed = false;
       },
     );
-    if (!claimed) return;
+    return claimed;
+  }
+
+  private async call(
+    scope: RoomPlannerScope,
+    input: PlannerOperationInput,
+    signal: AbortSignal | undefined,
+    invoke: PlannerInvocation,
+    reservation = this.claimCall(scope, input),
+  ) {
+    if (!(await reservation)) return;
     try {
       if (this.ports.sharedBudget) {
         const local = (await this.get(scope)).operations.find(
@@ -1298,7 +1339,8 @@ export class AgentRoomPlanner {
         if (!admitted.admitted) {
           await this.change(scope, (s) => {
             const op = s.operations.find((op) => op.id === input.id)!;
-            if (op.status !== "running" || !op.sharedBudgetPending) return;
+            if (op.status !== "running" || !op.sharedBudgetPending)
+              return false;
             if (admitted.reason === "already_admitted") {
               op.status = "uncertain";
               op.error = "Shared admission already exists; recover its result";
@@ -1322,15 +1364,13 @@ export class AgentRoomPlanner {
       if (input.initiativeId) {
         await this.change(scope, (current) => {
           const item = this.initiative(current, input.initiativeId!);
-          if (!item.startedAt) {
-            if (item.admission.scope.expiresAt <= this.now())
-              fail("Initiative trigger expired before admission");
-            item.startedAt = this.now();
-            item.executionExpiresAt = new Date(
-              Date.parse(item.startedAt) +
-                item.admission.scope.maximumDurationMs,
-            ).toISOString();
-          }
+          if (item.startedAt) return false;
+          if (item.admission.scope.expiresAt <= this.now())
+            fail("Initiative trigger expired before admission");
+          item.startedAt = this.now();
+          item.executionExpiresAt = new Date(
+            Date.parse(item.startedAt) + item.admission.scope.maximumDurationMs,
+          ).toISOString();
         });
       }
       const initiative = input.initiativeId
@@ -1375,11 +1415,10 @@ export class AgentRoomPlanner {
         await this.ports.sharedBudget!.uncertain(scope, operation);
       await this.change(scope, (s) => {
         const op = s.operations.find((op) => op.id === input.id)!;
-        if (op.status === "running") {
-          op.status = "uncertain";
-          op.error =
-            error instanceof Error ? error.message : "Uncertain execution";
-        }
+        if (op.status !== "running") return false;
+        op.status = "uncertain";
+        op.error =
+          error instanceof Error ? error.message : "Uncertain execution";
       });
     }
   }
@@ -1445,9 +1484,9 @@ export class AgentRoomPlanner {
       }
     }
     await this.change(scope, (s) => {
-      const previousNotes = new Set(s.notifications.map((note) => note.id));
       const op = s.operations.find((op) => op.id === id)!;
-      if (op.status === "completed" || op.status === "rejected") return;
+      if (op.status === "completed" || op.status === "rejected") return false;
+      const previousNotes = new Set(s.notifications.map((note) => note.id));
       op.usage = output.usage;
       op.status = "completed";
       op.result = output.result;
@@ -1517,8 +1556,11 @@ export class AgentRoomPlanner {
               !review.evidence.version
             )
               fail("Review requires versioned source evidence");
+            const records = taskOperations(
+              s.operations.filter((op) => op.objectiveId === o.id),
+            );
             const evidence = tasks.flatMap(
-              (t) => this.taskOperation(s, o.id, t.id)?.result?.evidence ?? [],
+              (t) => records.get(t.id)?.result?.evidence ?? [],
             );
             if (!evidence.some((e) => same(e, review.evidence)))
               fail(
@@ -1810,21 +1852,23 @@ export class AgentRoomPlanner {
         };
         s.objectives.push(o);
       } else {
-        const failedReview = [...s.operations]
+        const objectiveId = o.id;
+        const operations = s.operations.filter(
+          (op) => op.objectiveId === objectiveId,
+        );
+        const records = taskOperations(operations);
+        const failedReview = operations
           .reverse()
           .find(
             (operation) =>
               operation.kind === "review" &&
-              operation.objectiveId === o!.id &&
               operation.status === "completed" &&
               operation.review?.criteria.some((c) => c.verdict === "unmet"),
           );
         if (
           event.kind !== "message" &&
           failedReview &&
-          proposal.tasks.every(
-            (task) => !!this.taskOperation(s, o!.id, task.id),
-          )
+          proposal.tasks.every((task) => records.has(task.id))
         )
           repairable(
             "Corrective replanning must add fresh production work and a new report version; repeating verification of unchanged work is not progress",
@@ -1837,7 +1881,7 @@ export class AgentRoomPlanner {
             repairable(
               "Changed work requires a new logical task identity; retain the objective and assign fresh IDs to the changed tasks",
             );
-          const prior = this.taskOperation(s, o.id, task.id);
+          const prior = records.get(task.id);
           if (
             prior &&
             (prior.status !== "completed" || prior.result?.kind !== "result")
@@ -1895,23 +1939,21 @@ export class AgentRoomPlanner {
       const o = this.objective(s, proposal.objectiveId);
       if (o.status === "active") {
         const plan = o.plans.find((p) => p.id === o.activePlanId)!;
+        const operations = s.operations.filter((op) => op.objectiveId === o.id);
+        const records = taskOperations(operations);
         const success = (id: string) => {
-          const operation = this.taskOperation(s, o.id, id);
+          const operation = records.get(id);
           return (
             operation?.status === "completed" &&
             operation.result?.kind === "result"
           );
         };
         const hasReadyTask = plan.tasks.some(
-          (task) =>
-            !this.taskOperation(s, o.id, task.id) &&
-            task.dependencies.every(success),
+          (task) => !records.has(task.id) && task.dependencies.every(success),
         );
-        const hasReview = s.operations.some(
+        const hasReview = operations.some(
           (operation) =>
-            operation.kind === "review" &&
-            operation.objectiveId === o.id &&
-            operation.planId === o.activePlanId,
+            operation.kind === "review" && operation.planId === o.activePlanId,
         );
         const readyForReview =
           !hasReview && plan.tasks.every((task) => success(task.id));
@@ -1959,16 +2001,22 @@ export class AgentRoomPlanner {
   }
   private async change(
     scope: RoomPlannerScope,
-    mutate: (state: RoomPlannerState) => void,
+    mutate: (state: RoomPlannerState) => void | false,
     retry?: () => void,
   ) {
     for (let attempt = 0; attempt < 16; attempt++) {
+      if (attempt > 0) {
+        const windowMs = 2 ** Math.min(attempt, 6);
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, 1 + Math.floor(Math.random() * windowMs)),
+        );
+      }
       retry?.();
       const state = await this.ports.store.load(scope);
       if (!state)
         throw new AgentPlatError("NOT_FOUND", "Planner not configured");
       const revision = state.revision;
-      mutate(state);
+      if (mutate(state) === false) return state;
       state.revision++;
       if (await this.ports.store.compareAndSet(revision, state)) return state;
     }
@@ -1977,80 +2025,4 @@ export class AgentRoomPlanner {
 }
 export function createAgentRoomPlanner(ports: RoomPlannerPorts) {
   return new AgentRoomPlanner(ports);
-}
-
-/** Validate model data before any authoritative projection. */
-export function validateRoomPlannerProposal(
-  value: unknown,
-): asserts value is RoomPlannerProposal {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    fail("Invalid proposal");
-  const p = value as RoomPlannerProposal;
-  text(p.content);
-  const keys =
-    p.kind === "plan"
-      ? [
-          "kind",
-          "objectiveId",
-          "expectedObjectiveRevision",
-          "title",
-          "criteria",
-          "constraints",
-          "tasks",
-          "content",
-        ]
-      : p.kind === "complete"
-        ? ["kind", "objectiveId", "expectedObjectiveRevision", "content"]
-        : ["kind", "content", "objectiveId"];
-  if (Object.keys(value).some((key) => !keys.includes(key)))
-    fail("Unknown proposal fields");
-  if (p.objectiveId !== undefined) text(p.objectiveId);
-  if (
-    !["respond", "clarify", "wait", "suggest", "plan", "complete"].includes(
-      p.kind,
-    )
-  )
-    fail("Invalid proposal kind");
-  if (p.kind === "complete") {
-    text(p.objectiveId);
-    integer(p.expectedObjectiveRevision);
-  }
-  if (p.kind !== "plan") return;
-  text(p.objectiveId);
-  text(p.title);
-  if (p.expectedObjectiveRevision !== null)
-    integer(p.expectedObjectiveRevision);
-  if (
-    !Array.isArray(p.criteria) ||
-    !p.criteria.length ||
-    p.criteria.length > 32
-  )
-    fail("Expected bounded success criteria");
-  const criteria = new Set<string>();
-  for (const c of p.criteria) {
-    text(c.id);
-    text(c.description);
-    if (criteria.has(c.id)) fail("Duplicate criterion");
-    criteria.add(c.id);
-  }
-  if (!Array.isArray(p.constraints) || p.constraints.length > 32)
-    fail("Invalid constraints");
-  p.constraints.forEach(text);
-  if (!Array.isArray(p.tasks) || !p.tasks.length || p.tasks.length > 32)
-    fail("Expected bounded tasks");
-  const ids = new Set<string>();
-  for (const t of p.tasks) {
-    text(t.id);
-    text(t.participantId);
-    text(t.instruction);
-    text(t.expectedOutput);
-    if (
-      ids.has(t.id) ||
-      !["read", "draft"].includes(t.actionLevel) ||
-      !Array.isArray(t.dependencies) ||
-      !t.dependencies.every((id) => ids.has(id))
-    )
-      fail("Invalid task graph");
-    ids.add(t.id);
-  }
 }

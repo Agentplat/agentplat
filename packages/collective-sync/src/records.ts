@@ -75,7 +75,13 @@ export async function createCollectiveSyncFrontierV1(input: {
   const entries = Object.freeze(
     [...input.entries]
       .map((entry) => Object.freeze({ ...entry }))
-      .sort((left, right) => left.streamId.localeCompare(right.streamId)),
+      .sort((left, right) =>
+        left.streamId < right.streamId
+          ? -1
+          : left.streamId > right.streamId
+            ? 1
+            : 0,
+      ),
   );
   const body = {
     schemaVersion: 1 as const,

@@ -37,6 +37,17 @@ export class PostgresAgentRoomPlanStore implements AgentRoomPlanStore {
     );
     return result.rows.map((row) => structuredClone(row.state));
   }
+  async listAffected(tenantId: string, roomId: string, targetId: string) {
+    const result = await this.pool.query<{ state: AgentRoomPlan }>(
+      `SELECT state FROM ${this.table}
+       WHERE tenant_id=$1 AND room_id=$2
+         AND status IN ('active','waiting_for_human','materializing')
+         AND jsonb_path_query_array(state, '$.materialized.*') @> jsonb_build_array($3::text)
+       ORDER BY plan_version,plan_id`,
+      [tenantId, roomId, targetId],
+    );
+    return result.rows.map((row) => structuredClone(row.state));
+  }
   async compareAndSet(input: {
     expectedRevision: number | null;
     state: AgentRoomPlan;

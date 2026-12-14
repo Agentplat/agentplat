@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- Add a dependency-aware `GET /ready` endpoint to the Rooms API example and
+  use it as the Compose readiness check. `GET /health` remains the liveness check.
+
+- Carry pending work across Temporal history rollover, support versioned activity
+  retry profiles, and expose resumable, due-first PostgreSQL reconciliation pages.
+
+- Add a read-only PostgreSQL migration readiness check for Agent Rooms and
+  selected optional ledgers, available through `@agentplat/rooms-postgres` and
+  the workspace `migrate:check` command.
+
+- Page pending Planner Rooms in PostgreSQL, spread conflicting writes with
+  bounded jitter, and retry failed notifications with persisted backoff while
+  other destinations and Room work continue.
+
+- Recheck Room task leases after startup and pre-step callbacks to prevent a
+  superseded run from invoking its runtime.
+
+- Add optional Room repository reads for cursor-based event pages, default task
+  context and individual runs. PostgreSQL accepts existing event cursors and
+  fetches current artifact versions for default task context.
+
+- Preserve Room operational progress across retries, concurrent PostgreSQL
+  commits and discovery pages. Migration 021 adds ordered sequence allocation,
+  scoped backlog discovery and indexed lookup of affected plans. Workflow gate
+  projections reuse retained wakeup receipts.
+
+- Recover governed workflow starts from the initial receipt, preserve
+  cancellation at operation saturation and reuse an ordered signal snapshot
+  across wait stages. PostgreSQL migration 002 indexes receipts by process run.
+
+- Serialize Agent Mesh outbox dependency insertion and permanent rejection in
+  PostgreSQL, repair previously stranded descendants, and check the repository
+  lease before each worker dispatch.
+
+- Require durable reducer progress for Collective Sync readiness. Recover
+  interrupted replay, bound per-session digest writes, transfer stable
+  prefixes, and use canonical PostgreSQL stream lock order and byte limits.
+
 - Add an opt-in enterprise Rooms HTTP profile with required actor identity and
   a profile-aware OpenAPI contract for message reads and execution sessions.
 

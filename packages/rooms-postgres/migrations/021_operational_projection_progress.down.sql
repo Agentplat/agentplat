@@ -1,0 +1,12 @@
+DROP INDEX __AGENTPLAT_SCHEMA__.room_plans_materialized_references_idx;
+
+DROP TRIGGER agent_room_operational_sequence
+  ON __AGENTPLAT_SCHEMA__.agent_room_operational_events;
+DROP FUNCTION __AGENTPLAT_SCHEMA__.agentplat_assign_room_operational_sequence();
+
+ALTER TABLE __AGENTPLAT_SCHEMA__.agent_room_operational_events
+  ALTER COLUMN sequence SET DEFAULT nextval('__AGENTPLAT_SCHEMA__.agent_room_operational_events_sequence_seq');
+
+ALTER TABLE __AGENTPLAT_SCHEMA__.agent_room_projection_checkpoints
+  DROP COLUMN discovery_sequence;
+DROP TABLE __AGENTPLAT_SCHEMA__.agent_room_operational_scopes;

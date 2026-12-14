@@ -8,6 +8,7 @@ import {
   type ProcessDefinitionV1,
   type ProcessRunV1,
   type ProcessSignalV1,
+  type RunnableProcessCursorV1,
   type SubjectReferenceV1,
   type TaskDefinitionV1,
   type TaskRunStatusV1,
@@ -149,6 +150,29 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
   }
 
   async createProcessRun(runInput: ProcessRunV1): Promise<boolean> {
+    return this.#createProcessRun(runInput);
+  }
+
+  async createProcessRunWithStart(
+    run: ProcessRunV1,
+    operationInput: WorkflowOperationRecordV1,
+  ): Promise<boolean> {
+    const operation = validateOperation(operationInput);
+    if (
+      operation.operationKind !== "start" ||
+      operation.tenantId !== run.tenantId ||
+      operation.runId !== run.runId ||
+      run.revision !== 0 ||
+      operation.pending
+    )
+      throw new TypeError("workflow_start_receipt_invalid");
+    return this.#createProcessRun(run, operation);
+  }
+
+  async #createProcessRun(
+    runInput: ProcessRunV1,
+    operation?: WorkflowOperationRecordV1,
+  ): Promise<boolean> {
     const run = validateProcessRunV1(runInput);
     const client = await this.pool.connect();
     try {
@@ -163,6 +187,10 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
         processRunValues(run),
       );
       if ((result.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      if (operation && !(await this.#insertOperation(client, operation))) {
         await client.query("ROLLBACK");
         return false;
       }
@@ -214,6 +242,80 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
     );
   }
 
+  async listRunnableProcessPage(input: {
+    readonly tenantId?: string;
+    readonly limit: number;
+    readonly cursor?: RunnableProcessCursorV1;
+  }): Promise<{
+    readonly runs: readonly ProcessRunV1[];
+    readonly nextCursor: RunnableProcessCursorV1 | null;
+  }> {
+    limit(input.limit, "limit", 1_000);
+    const tenantScope = input.tenantId ?? null;
+    if (tenantScope !== null) required(tenantScope, "tenantId");
+    const { cursor } = input;
+    if (cursor) {
+      if (
+        cursor.schemaVersion !== 1 ||
+        cursor.tenantScope !== tenantScope ||
+        (tenantScope !== null && cursor.tenantId !== tenantScope) ||
+        (cursor.priority !== 0 && cursor.priority !== 1) ||
+        typeof cursor.dueBy !== "string" ||
+        !Number.isFinite(Date.parse(cursor.dueBy)) ||
+        new Date(cursor.dueBy).toISOString() !== cursor.dueBy
+      )
+        throw new TypeError("workflow_runnable_cursor_invalid");
+      required(cursor.tenantId, "cursor.tenantId");
+      required(cursor.runId, "cursor.runId");
+    }
+    const dueBy = cursor?.dueBy ?? new Date().toISOString();
+    const result = await this.pool.query<
+      JsonRow & {
+        priority: RunnableProcessCursorV1["priority"];
+      }
+    >(
+      `SELECT state AS value, priority FROM (
+         SELECT tenant_id, run_id, state, CASE WHEN EXISTS (
+           SELECT FROM jsonb_array_elements(state->'stageStates') AS stage
+           WHERE stage->>'status' = 'waiting'
+             AND (stage->>'waitUntil') COLLATE "C" <= $1::text
+         ) THEN 0 ELSE 1 END AS priority
+         FROM ${this.#prefix}workflow_process_runs
+         WHERE ($2::text IS NULL OR tenant_id = $2)
+           AND status IN ('pending','running','waiting','canceling')
+       ) AS runnable
+       WHERE ($3::integer IS NULL OR (priority, tenant_id, run_id) > ($3, $4, $5))
+       ORDER BY priority, tenant_id, run_id LIMIT $6`,
+      [
+        dueBy,
+        tenantScope,
+        cursor?.priority,
+        cursor?.tenantId,
+        cursor?.runId,
+        input.limit + 1,
+      ],
+    );
+    const rows = result.rows.slice(0, input.limit);
+    const runs = rows.map((row) =>
+      validateProcessRunV1(row.value as ProcessRunV1),
+    );
+    const last = runs.at(-1);
+    return {
+      runs,
+      nextCursor:
+        last && result.rows.length > input.limit
+          ? {
+              schemaVersion: 1,
+              dueBy,
+              tenantScope,
+              priority: rows[rows.length - 1]!.priority,
+              tenantId: last.tenantId,
+              runId: last.runId,
+            }
+          : null,
+    };
+  }
+
   async listProcessRuns(input: {
     readonly tenantId: string;
     readonly status?: ProcessRunV1["status"];
@@ -247,11 +349,30 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
     readonly expectedRevision: number;
     readonly expectedStateDigest: WorkflowDigestV1;
     readonly run: ProcessRunV1;
+    readonly expectedSignalCount?: number;
+    readonly operation?: WorkflowOperationRecordV1;
+    readonly operationLimit?: number;
   }): Promise<boolean> {
     const run = validateProcessRunV1(input.run);
+    const operation = input.operation && validateOperation(input.operation);
+    if (
+      operation &&
+      (operation.pending ||
+        operation.tenantId !== run.tenantId ||
+        operation.runId !== run.runId)
+    )
+      throw new TypeError("workflow_transition_operation_mismatch");
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
+      if (input.expectedSignalCount !== undefined) {
+        await this.#lockProcessRun(client, run.tenantId, run.runId);
+        const count = await this.#countSignals(client, run.tenantId, run.runId);
+        if (count !== input.expectedSignalCount) {
+          await client.query("ROLLBACK");
+          return false;
+        }
+      }
       const result = await client.query(
         `UPDATE ${this.#prefix}workflow_process_runs SET
           process_id=$3,process_version=$4,definition_digest=$5,revision=$6,
@@ -266,6 +387,13 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
         ],
       );
       if ((result.rowCount ?? 0) === 0) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      if (
+        operation &&
+        !(await this.#commitOperation(client, operation, input.operationLimit))
+      ) {
         await client.query("ROLLBACK");
         return false;
       }
@@ -432,7 +560,21 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
     operationKind: WorkflowOperationRecordV1["operationKind"],
     idempotencyKey: string,
   ): Promise<WorkflowOperationRecordV1 | undefined> {
-    const result = await this.pool.query<JsonRow>(
+    return this.#getOperation(
+      this.pool,
+      tenantId,
+      operationKind,
+      idempotencyKey,
+    );
+  }
+
+  async #getOperation(
+    client: Pool | PoolClient,
+    tenantId: string,
+    operationKind: WorkflowOperationRecordV1["operationKind"],
+    idempotencyKey: string,
+  ): Promise<WorkflowOperationRecordV1 | undefined> {
+    const result = await client.query<JsonRow>(
       `SELECT operation AS value FROM ${this.#prefix}workflow_operations
         WHERE tenant_id=$1 AND operation_kind=$2 AND idempotency_key=$3`,
       [tenantId, operationKind, idempotencyKey],
@@ -444,7 +586,25 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
     recordInput: WorkflowOperationRecordV1,
   ): Promise<boolean> {
     const record = validateOperation(recordInput);
-    const result = await this.pool.query(
+    if (await this.#insertOperation(this.pool, record)) return true;
+    if (!record.pending && (await this.#completeOperation(this.pool, record)))
+      return true;
+    this.#assertSameOperation(
+      await this.getOperation(
+        record.tenantId,
+        record.operationKind,
+        record.idempotencyKey,
+      ),
+      record,
+    );
+    return false;
+  }
+
+  async #insertOperation(
+    client: Pool | PoolClient,
+    record: WorkflowOperationRecordV1,
+  ): Promise<boolean> {
+    const result = await client.query(
       `INSERT INTO ${this.#prefix}workflow_operations
         (tenant_id,operation_kind,idempotency_key,request_digest,run_id,operation)
        VALUES ($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`,
@@ -457,19 +617,150 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
         JSON.stringify(record),
       ],
     );
-    if ((result.rowCount ?? 0) === 1) return true;
-    const current = await this.getOperation(
+    return result.rowCount === 1;
+  }
+
+  async #completeOperation(
+    client: Pool | PoolClient,
+    record: WorkflowOperationRecordV1,
+  ): Promise<boolean> {
+    const result = await client.query(
+      `UPDATE ${this.#prefix}workflow_operations
+          SET operation=$6::jsonb
+        WHERE tenant_id=$1 AND operation_kind=$2 AND idempotency_key=$3
+          AND request_digest=$4 AND run_id=$5 AND operation @> '{"pending": true}'`,
+      [
+        record.tenantId,
+        record.operationKind,
+        record.idempotencyKey,
+        record.requestDigest,
+        record.runId,
+        JSON.stringify(record),
+      ],
+    );
+    return result.rowCount === 1;
+  }
+
+  async #commitOperation(
+    client: PoolClient,
+    record: WorkflowOperationRecordV1,
+    maximumRetainedOperations?: number,
+  ): Promise<boolean> {
+    if (maximumRetainedOperations === undefined)
+      return this.#completeOperation(client, record);
+    const current = await this.#getOperation(
+      client,
       record.tenantId,
       record.operationKind,
       record.idempotencyKey,
     );
+    if (current) {
+      this.#assertSameOperation(current, record);
+      return current.pending ? this.#completeOperation(client, record) : false;
+    }
+    await this.#assertOperationCapacity(
+      client,
+      record,
+      maximumRetainedOperations,
+    );
+    return this.#insertOperation(client, record);
+  }
+
+  #assertSameOperation(
+    current: WorkflowOperationRecordV1 | undefined,
+    record: WorkflowOperationRecordV1,
+  ): asserts current is WorkflowOperationRecordV1 {
     if (
       !current ||
       current.requestDigest !== record.requestDigest ||
       current.runId !== record.runId
     )
       conflict("workflow_operation_idempotency_conflict");
-    return false;
+  }
+
+  async reserveOperation(
+    recordInput: WorkflowOperationRecordV1,
+    maximumRetainedOperations: number,
+    signal?: {
+      readonly value: ProcessSignalV1;
+      readonly maximumRetainedSignals: number;
+    },
+  ): Promise<"reserved" | "pending" | "replayed"> {
+    const record = validateOperation(recordInput);
+    const { tenantId, operationKind, idempotencyKey, runId } = record;
+    if (
+      signal &&
+      (operationKind !== "signal" ||
+        signal.value.tenantId !== tenantId ||
+        signal.value.runId !== runId)
+    )
+      throw new TypeError("workflow_signal_operation_mismatch");
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await this.#lockProcessRun(client, tenantId, runId);
+      let current = await this.#getOperation(
+        client,
+        tenantId,
+        operationKind,
+        idempotencyKey,
+      );
+      if (!current) {
+        await this.#assertOperationCapacity(
+          client,
+          record,
+          maximumRetainedOperations,
+        );
+        if (await this.#insertOperation(client, { ...record, pending: true })) {
+          if (signal)
+            await this.#appendSignal(
+              client,
+              validateProcessSignalV1(signal.value),
+              signal.maximumRetainedSignals,
+            );
+          await client.query("COMMIT");
+          return "reserved";
+        }
+        current = await this.#getOperation(
+          client,
+          tenantId,
+          operationKind,
+          idempotencyKey,
+        );
+      }
+      this.#assertSameOperation(current, record);
+      await client.query("COMMIT");
+      return current.pending ? "pending" : "replayed";
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async #assertOperationCapacity(
+    client: PoolClient,
+    operation: WorkflowOperationRecordV1,
+    maximumRetainedOperations: number,
+  ): Promise<void> {
+    const retained = await client.query<{ count: string; has_cancel: boolean }>(
+      `SELECT count(*) AS count, coalesce(bool_or(operation_kind='cancel'), false) AS has_cancel
+         FROM ${this.#prefix}workflow_operations WHERE tenant_id=$1 AND run_id=$2`,
+      [operation.tenantId, operation.runId],
+    );
+    const count = Number(retained.rows[0].count);
+    if (
+      count >= maximumRetainedOperations &&
+      !(
+        operation.operationKind === "cancel" &&
+        count === maximumRetainedOperations &&
+        !retained.rows[0].has_cancel
+      )
+    )
+      throw new WorkflowValidationErrorV1(
+        "workflow retained operation limit exceeded",
+      );
   }
 
   async countOperations(tenantId: string, runId: string): Promise<number> {
@@ -488,7 +779,56 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
     signalInput: ProcessSignalV1,
   ): Promise<"created" | "replayed"> {
     const signal = validateProcessSignalV1(signalInput);
-    const result = await this.pool.query(
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await this.#lockProcessRun(client, signal.tenantId, signal.runId);
+      const result = await this.#appendSignal(client, signal);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async #lockProcessRun(
+    client: PoolClient,
+    tenantId: string,
+    runId: string,
+  ): Promise<void> {
+    await client.query(
+      `SELECT 1 FROM ${this.#prefix}workflow_process_runs
+        WHERE tenant_id=$1 AND run_id=$2 FOR NO KEY UPDATE`,
+      [tenantId, runId],
+    );
+  }
+
+  async countSignals(tenantId: string, runId: string): Promise<number> {
+    return this.#countSignals(this.pool, tenantId, runId);
+  }
+
+  async #countSignals(
+    client: Pool | PoolClient,
+    tenantId: string,
+    runId: string,
+  ): Promise<number> {
+    const result = await client.query<{ count: string }>(
+      `SELECT count(*) AS count FROM ${this.#prefix}workflow_signals
+        WHERE tenant_id=$1 AND run_id=$2`,
+      [tenantId, runId],
+    );
+    return Number(result.rows[0].count);
+  }
+
+  async #appendSignal(
+    client: PoolClient,
+    signal: ProcessSignalV1,
+    maximumRetainedSignals?: number,
+  ): Promise<"created" | "replayed"> {
+    const result = await client.query(
       `INSERT INTO ${this.#prefix}workflow_signals
         (tenant_id,run_id,signal_id,signal_type,correlation_key,signal_digest,
          received_at,signal)
@@ -504,9 +844,19 @@ export class PostgresWorkflowStoreV1 implements WorkflowStoreV1 {
         JSON.stringify(signal),
       ],
     );
-    if ((result.rowCount ?? 0) === 1) return "created";
+    if ((result.rowCount ?? 0) === 1) {
+      if (
+        maximumRetainedSignals !== undefined &&
+        (await this.#countSignals(client, signal.tenantId, signal.runId)) >
+          maximumRetainedSignals
+      )
+        throw new WorkflowValidationErrorV1(
+          "workflow retained signal limit exceeded",
+        );
+      return "created";
+    }
     const current = (
-      await this.pool.query<JsonRow>(
+      await client.query<JsonRow>(
         `SELECT signal AS value FROM ${this.#prefix}workflow_signals
           WHERE tenant_id=$1 AND run_id=$2 AND signal_id=$3`,
         [signal.tenantId, signal.runId, signal.signalId],
@@ -653,6 +1003,7 @@ function validateOperation(input: unknown): WorkflowOperationRecordV1 {
     "idempotencyKey",
     "requestDigest",
     "runId",
+    ...("pending" in value ? ["pending"] : []),
   ].sort();
   const actual = Object.getOwnPropertyNames(value).sort();
   if (
@@ -664,6 +1015,8 @@ function validateOperation(input: unknown): WorkflowOperationRecordV1 {
     ) ||
     typeof value.idempotencyKey !== "string" ||
     typeof value.runId !== "string" ||
+    ("pending" in value &&
+      (value.pending !== true || value.operationKind === "start")) ||
     typeof value.requestDigest !== "string" ||
     !/^sha256:[0-9a-f]{64}$/u.test(value.requestDigest)
   )

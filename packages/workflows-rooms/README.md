@@ -26,6 +26,12 @@ emits idempotent workflow wakeup signals. It reloads the exact approval and Room
 state before signaling. An operational event, approval projection or external
 work-management state never becomes execution authority by itself.
 
+The built-in process runner resumes projected wakeups from retained signal
+records and operation receipts, including when the Room checkpoint is behind.
+For a custom runner, provide `signalReceipts` backed by its authoritative store
+when the receipt covers the effects of the signal call. A separate post-commit
+notification needs its own recovery path.
+
 At expiry the provider attempts the Room `requested → expired` transition. A
 provider failure or unresolved approval still takes the workflow's `expired`
 branch; expiry never approves.

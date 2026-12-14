@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  agentRoomProjectionId,
   InMemoryAgentRoomProjectionCheckpointStore,
   InMemoryRoomRepository,
   RoomService,
@@ -61,6 +62,262 @@ test("Room approval wakes and completes the exact workflow gate", async () => {
   });
   assert.equal(completed.status, "completed");
   assert.equal(completed.stageStates[0].outcome, "approved");
+});
+
+test("a retained gate wakeup survives twenty checkpoint retries as the Room and run change", async () => {
+  const fixture = await setup();
+  await registerRoomGateProcess(fixture, "retry");
+  await fixture.runner.start(startInput("retry"));
+  const tenantId = "tenant-a",
+    roomId = fixture.room.id;
+  const approval = currentWorkflowApproval(
+    await fixture.rooms.getRoomState(tenantId, roomId),
+    "run:retry",
+  );
+  let blocked = true,
+    checkpoint = 0,
+    signalsSent = 0;
+  const checks = {
+    async load() {
+      return checkpoint;
+    },
+    async compareAndSet({ expectedSequence, nextSequence }) {
+      if (nextSequence === 3 && blocked) return false;
+      assert.equal(checkpoint, expectedSequence);
+      checkpoint = nextSequence;
+      return true;
+    },
+  };
+  const project = () =>
+    new WorkflowRoomGateProjectorV1({
+      ...fixture.projector.options,
+      checkpoints: checks,
+    }).project({ tenantId, roomId });
+  const sendSignal = fixture.runner.signal.bind(fixture.runner);
+  fixture.runner.signal = async (input) => {
+    signalsSent++;
+    return sendSignal(input);
+  };
+
+  await assert.rejects(project, /room_gate_projection_checkpoint_conflict/);
+  assert.equal(checkpoint, 2);
+  fixture.setNow(new Date("2026-08-28T12:00:10.000Z"));
+  await fixture.rooms.resolveApproval(tenantId, approval.id, "approved", {
+    decidedBy: fixture.human.id,
+  });
+  await fixture.runner.advance({
+    tenantId,
+    runId: "run:retry",
+    operationId: "advance:retry",
+    idempotencyKey: "advance:retry",
+    logicalTime: "2026-08-28T12:00:10.000Z",
+  });
+  for (let attempt = 0; attempt < 20; attempt++)
+    await assert.rejects(project, /room_gate_projection_checkpoint_conflict/);
+  assert.equal(signalsSent, 1);
+  blocked = false;
+  assert.deepEqual(await project(), { projected: 2, sequence: 4 });
+  assert.equal(signalsSent, 2);
+  const signals = await fixture.runner.store.listSignals(tenantId, "run:retry");
+  assert.deepEqual(
+    signals.map(({ payload }) => payload.status),
+    ["requested", "approved"],
+  );
+  for (const signal of signals)
+    assert.ok(
+      await fixture.runner.store.getOperation(
+        tenantId,
+        "signal",
+        signal.signalId,
+      ),
+    );
+});
+
+for (const bounded of [false, true])
+  test(`gate projection resumes before receipt completion (bounded=${bounded})`, async () => {
+    const fixture = await setup();
+    await registerRoomGateProcess(fixture, "partial");
+    await fixture.runner.start(startInput("partial"));
+    const scope = { tenantId: "tenant-a", roomId: fixture.room.id };
+    const store = fixture.runner.store;
+    if (bounded) {
+      const reserve = store.reserveOperation.bind(store);
+      store.reserveOperation = async (...args) => {
+        const result = await reserve(...args);
+        if (args[0].operationKind === "signal") {
+          store.reserveOperation = reserve;
+          throw new Error("interrupted before receipt");
+        }
+        return result;
+      };
+    } else {
+      store.reserveOperation = undefined;
+      const save = fixture.runner.store.saveOperation.bind(
+        fixture.runner.store,
+      );
+      fixture.runner.store.saveOperation = async (record) => {
+        if (record.operationKind === "signal") {
+          fixture.runner.store.saveOperation = save;
+          throw new Error("interrupted before receipt");
+        }
+        return save(record);
+      };
+    }
+    await assert.rejects(
+      fixture.projector.project(scope),
+      /interrupted before receipt/,
+    );
+    const runId = "run:partial";
+    const [savedSignal] = await fixture.runner.store.listSignals(
+      scope.tenantId,
+      runId,
+    );
+    const receipt = () =>
+      store.getOperation(scope.tenantId, "signal", savedSignal.signalId);
+    assert.equal((await receipt())?.pending, bounded ? true : undefined);
+    const approval = currentWorkflowApproval(
+      await fixture.rooms.getRoomState(scope.tenantId, scope.roomId),
+      runId,
+    );
+    fixture.setNow(new Date("2026-08-28T12:00:10.000Z"));
+    await fixture.rooms.resolveApproval(
+      scope.tenantId,
+      approval.id,
+      "approved",
+      {
+        decidedBy: fixture.human.id,
+      },
+    );
+    assert.deepEqual(await fixture.projector.project(scope), {
+      projected: 2,
+      sequence: 4,
+    });
+    const signals = await fixture.runner.store.listSignals(
+      scope.tenantId,
+      runId,
+    );
+    assert.equal(signals.length, 2);
+    const completed = await receipt();
+    assert.ok(completed && !completed.pending);
+    assert.deepEqual(signals[0], savedSignal);
+    assert.equal(
+      (await fixture.runner.describe({ tenantId: scope.tenantId, runId }))
+        .status,
+      "completed",
+    );
+  });
+
+test("unrelated Room events and approvals skip aggregate reads", async () => {
+  let reads = 0;
+  const scope = { tenantId: "tenant", roomId: "room" };
+  const event = (sequence, eventType, payload) => ({
+    ...scope,
+    sequence,
+    eventType,
+    payload,
+    source: "events",
+    sourceId: `event-${sequence}`,
+  });
+  const events = Array.from({ length: 100 }, (_, index) =>
+    event(index + 1, "message_created", {}),
+  );
+  events.push(
+    event(101, "approval_granted", { approvalId: "ordinary-approval" }),
+  );
+  const projector = new WorkflowRoomGateProjectorV1({
+    events: { listAfter: async () => events },
+    checkpoints: new InMemoryAgentRoomProjectionCheckpointStore(),
+    rooms: {
+      getRoomState: async () => {
+        reads++;
+      },
+    },
+    runner: {},
+  });
+  assert.deepEqual(await projector.project(scope), {
+    projected: 101,
+    sequence: 101,
+  });
+  assert.equal(reads, 0);
+});
+
+test("gate checkpoint ignores ambiguous legacy progress and keeps Room scopes independent", async () => {
+  const checkpoints = new InMemoryAgentRoomProjectionCheckpointStore();
+  await checkpoints.compareAndSet({
+    projectionId: "workflow-room-gates:a:b:雪",
+    expectedSequence: 0,
+    nextSequence: 30,
+  });
+  const projector = new WorkflowRoomGateProjectorV1({
+    events: {
+      listAfter: async ({ tenantId, roomId, afterSequence }) =>
+        afterSequence
+          ? []
+          : [{ tenantId, roomId, sequence: 1, source: "room_plans" }],
+    },
+    checkpoints,
+    rooms: {},
+    runner: {},
+  });
+  for (const scope of [
+    { tenantId: "a:b", roomId: "雪" },
+    { tenantId: "a", roomId: "b:雪" },
+    { tenantId: "a", roomId: "雪" },
+  ]) {
+    assert.deepEqual(await projector.project(scope), {
+      projected: 1,
+      sequence: 1,
+    });
+    assert.equal(
+      await checkpoints.load(
+        agentRoomProjectionId("workflow-room-gates", scope),
+      ),
+      1,
+    );
+  }
+});
+
+test("gate discovery continues through a failing Room and uses an independent projection name", async () => {
+  const checkpoints = new InMemoryAgentRoomProjectionCheckpointStore();
+  const scope = (roomId) => ({ tenantId: "tenant", roomId });
+  const broken = scope("broken");
+  const healthy = scope("healthy");
+  checkpoints.discoverPendingScopes = async ({ projectionName, limit }) => {
+    assert.equal(projectionName, "workflow-room-gates");
+    assert.equal(limit, 2);
+    return [broken, healthy];
+  };
+  const projector = new WorkflowRoomGateProjectorV1({
+    checkpoints,
+    events: {
+      listAfter: async ({ roomId }) => {
+        if (roomId === broken.roomId) throw new Error("fixture failure");
+        return [{ sequence: 1, source: "room_plans" }];
+      },
+    },
+    rooms: {},
+    runner: {},
+  });
+  await assert.rejects(projector.projectAll(2), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(
+      error.errors.map(({ cause }) => cause.message),
+      ["fixture failure"],
+    );
+    return true;
+  });
+  assert.equal(
+    await checkpoints.load(
+      agentRoomProjectionId("workflow-room-gates", healthy),
+    ),
+    1,
+  );
+  assert.equal(
+    await checkpoints.load(
+      agentRoomProjectionId("workflow-room-gates", broken),
+    ),
+    0,
+  );
 });
 
 test("needs_revision preserves the old decision and opens a new version-bound approval", async () => {

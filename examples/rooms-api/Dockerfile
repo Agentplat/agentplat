@@ -1,27 +1,40 @@
-FROM node:22-bookworm-slim
-
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
-
-RUN corepack enable
+FROM node:24-bookworm-slim AS base
 
 WORKDIR /app
+RUN corepack enable
+
+FROM base AS build
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages ./packages
+COPY examples/rooms-api/package.json examples/rooms-api/pnpm-lock.yaml ./examples/rooms-api/
+COPY examples/rooms-api/scripts/container-packages.mjs ./examples/rooms-api/scripts/
 
-# Build every public package before linking the standalone reference app.
-RUN pnpm install --frozen-lockfile \
-  && pnpm -r run build
+RUN node examples/rooms-api/scripts/container-packages.mjs build
 
-COPY examples/rooms-api ./examples/rooms-api
+FROM base AS production-dependencies
 
-RUN pnpm --dir examples/rooms-api install --prod --frozen-lockfile --ignore-workspace
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages ./packages
+COPY examples/rooms-api/package.json examples/rooms-api/pnpm-lock.yaml ./examples/rooms-api/
+COPY examples/rooms-api/scripts/container-packages.mjs ./examples/rooms-api/scripts/
+
+RUN node examples/rooms-api/scripts/container-packages.mjs install \
+  && pnpm --dir examples/rooms-api install --prod --frozen-lockfile --ignore-workspace
+
+RUN --mount=from=build,source=/app/packages,target=/build-packages \
+  node examples/rooms-api/scripts/container-packages.mjs copy /runtime /build-packages
+
+FROM node:24-bookworm-slim
 
 ENV NODE_ENV=production
 
+COPY --from=production-dependencies /runtime /app
+COPY examples/rooms-api/src /app/examples/rooms-api/src
+COPY examples/rooms-api/scripts/migrate.mjs /app/examples/rooms-api/scripts/
+
+WORKDIR /app/examples/rooms-api
+
 USER node
-
 EXPOSE 3000
-
-CMD ["pnpm", "--dir", "examples/rooms-api", "start"]
+CMD ["node", "src/index.mjs"]
