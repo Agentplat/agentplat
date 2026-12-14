@@ -17,11 +17,14 @@ its database were not modified.
 - Tools: Node `v24.20.0`, pnpm `11.25.0`.
 - Bundle directory relative to the checkout:
   `release-artifacts/memory-preview/2026-10-17T23-09-24.325Z-16973d7830fa`.
-- [Local receipt with per-package SHA-256/SHA-512 and input-file hashes](../../release-artifacts/memory-preview/2026-10-17T23-09-24.325Z-16973d7830fa/bundle.json).
+- Local receipt with per-package SHA-256/SHA-512 and input-file hashes (local file): `release-artifacts/memory-preview/2026-10-17T23-09-24.325Z-16973d7830fa/bundle.json`.
 
 `release-artifacts` is ignored by Git. Retain or transfer this entire bundle to
 consume these exact bytes. A fresh clone does not contain it. The receipt is local
-integrity/provenance evidence, not signed release provenance.
+integrity/provenance evidence. Reproducing its exact bytes requires the
+original uncommitted inputs or the retained bundle. The
+[clean-commit recipe](../reviews/persistent-memory-20261017.md#exact-reproducible-bundle)
+rebuilds the later reviewed variant.
 
 ## Checks completed
 

@@ -1,25 +1,20 @@
 # Release channels
 
-AgentPlat uses one fixed version per coordinated release cohort. **1.4.0** is
-published under npm `latest` for all 70 coordinated packages; see the
-[verified distribution record](releases/1.4.0-distribution.md) and the
-[adoption notes](getting-started/README.md).
-
-Version 1.4 adds the opt-in Agent Room Planner, persistent memory and reviewed
-definitions, and optional versioned artifacts. Applications select a consistent
-set of packages at the same exact version; installing a package does not activate
-its optional capability. Source availability, distribution and operational
-maturity remain separate evidence boundaries.
+AgentPlat uses one fixed version per coordinated release cohort. See the
+[stable changelog](../CHANGELOG.md) for current and historical versions and the
+[distribution history](releases/stable-history.json) for source-bound evidence.
+Applications select the AgentPlat packages they use at the same exact version.
+Each application enables optional capabilities explicitly.
 
 Stable 1.x releases follow the [stability contract](stability.md). Prereleases
 use `next` and must never promote `latest`. Stable promotion requires successful
 public checks, exact artifact verification, reference integration validation,
 and clean registry consumers for the entire coordinated release.
 
-Install exact coordinated versions:
+For example, install exact versions from the [1.11.0 cohort](releases/1.11.0-distribution.md).
 
 ```sh
-npm install --save-exact @agentplat/framework@1.4.0 @agentplat/rooms@1.4.0 @agentplat/rooms-postgres@1.4.0
+npm install --save-exact @agentplat/framework@1.11.0 @agentplat/rooms@1.11.0 @agentplat/rooms-postgres@1.11.0
 ```
 
 See the [production and migration guide](production.md). Historical observations
@@ -59,7 +54,5 @@ in Alpha 1. Consumers should still install the coordinated channel explicitly
 while the framework is in preview.
 
 
-The owner-authorized [release-level OIDC profile](security/npm-direct-release.md)
-prepares one verified cohort for one protected deployment approval. Its setup is
-in progress; enablement follows verification of every npm publisher relationship.
-The existing staged workflow remains available for historical cohorts.
+See the [npm publication policy](security/npm-direct-release.md) for protected
+release-level OIDC and the historical staging boundary.

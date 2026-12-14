@@ -2,8 +2,8 @@
 
 This is the editorial entry point for adoption status. Source availability,
 registry distribution, executable checks and operational evidence answer
-different questions. None implies another. All 70 packages are published at 1.4.0
-under npm `latest`; see the [verified distribution record](releases/1.4.0-distribution.md).
+different questions. See the [release channels](release-channels.md) for the
+current stable cohort and distribution evidence.
 The [stability contract](stability.md) governs API compatibility independently of
 operational evidence.
 

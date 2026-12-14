@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "version": "1.11.0",
+      "frameworkPublishedAt": "2026-12-12T03:12:05.596Z",
+      "sourceCommit": "1febc7bead9d17e04da9778b894faf8bcf614600",
+      "run": "48921902951",
+      "packageCount": 71,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.11.0-distribution.md",
+      "changes": "Gemini Nano inference in Chrome through the Gemini adapter and an on-device chat example.",
+      "upgrade": "The Chrome Prompt API integration adds no SQL migrations.",
+      "manifestDigest": "sha256-ip6WvboG+qnLwUohOrXb2U+pw1BQ+jDzJtA+m08gHpM="
+    },
+    {
+      "version": "1.10.0",
+      "frameworkPublishedAt": "2026-12-06T00:46:45.701Z",
+      "sourceCommit": "cc1d9b741fe0de72a04bb7541dff7794de025998",
+      "run": "47587313964",
+      "packageCount": 71,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.10.0-distribution.md",
+      "changes": "Opt-in AgentCore Browser and Code Interpreter tools for personal agents.",
+      "upgrade": "Review the personal-agent guide before enabling optional AWS tools.",
+      "manifestDigest": "sha256-j83ijwBENLAR1Ww3Mpm/TjzdeDeFsJ7zf6vP0CzOyhE="
+    },
+    {
+      "version": "1.9.0",
+      "frameworkPublishedAt": "2026-12-05T16:15:26.759Z",
+      "sourceCommit": "50f14c4a910e04cd82c3ec2ff2fc9df549a48770",
+      "run": "47538417051",
+      "packageCount": 71,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.9.0-distribution.md",
+      "changes": "Scoped source and Gmail reads, private artifacts, governed mail, standing permissions, durable execution settlement, Bedrock Converse and bounded document input.",
+      "upgrade": "Review the feature-specific storage and activation steps before enabling the optional profiles.",
+      "manifestDigest": "sha256-+aizfHrY/D4cHCL4BQcQUQ7EQ44LxmaQ7pvmAYsyLW8="
+    },
+    {
+      "version": "1.8.0",
+      "frameworkPublishedAt": "2026-11-13T04:25:46.121Z",
+      "sourceCommit": "d2439c3295d31d3177a6388d2a8101172cf1c02e",
+      "run": "43362279452",
+      "packageCount": 70,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/planner-initiatives-1.8.0.md",
+      "changes": "Bounded, host-authorized read-only Planner initiatives.",
+      "upgrade": "Review initiative admission and the existing Planner CAS requirements before enabling the feature.",
+      "manifestDigest": "sha256-s0mdG6kWkkHAQyn6UYLazHwcWW/hmbP5Y+06Wrpp4Oc="
+    },
+    {
+      "version": "1.7.0",
+      "frameworkPublishedAt": "2026-11-12T23:41:23.437Z",
+      "sourceCommit": "e8f08b749d28897206543a60630b16efc31cdeaf",
+      "run": "43327869329",
+      "packageCount": 70,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/actor-private-rooms-1.7.0.md",
+      "changes": "Opt-in actor-private conversations and Room-shared artifacts.",
+      "upgrade": "Apply the independent PostgreSQL conversation ledger before enabling actor-private conversations.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.6.0",
+      "frameworkPublishedAt": "2026-11-12T17:36:21.884Z",
+      "sourceCommit": "e2fbca881a71de295e40f8a7eccd2202cb6569c0",
+      "run": "43266309287",
+      "packageCount": 70,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.6.0-preparation.md",
+      "changes": "Groq, Mistral, Azure and Bedrock Chat Completions provider presets.",
+      "upgrade": "This release adds no SQL migrations.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.5.1",
+      "frameworkPublishedAt": "2026-11-03T20:02:09.978Z",
+      "sourceCommit": "10e1d6eb4856827d2239007ad2bb734245d3f8f1",
+      "run": "41703323105",
+      "packageCount": 70,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.5.1-preparation.md",
+      "changes": "Planner recovery avoids redundant history writes for unchanged uncertain operations.",
+      "upgrade": "This patch adds no SQL migrations.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.5.0",
+      "frameworkPublishedAt": "2026-10-30T20:28:36.609Z",
+      "sourceCommit": "a007fa9a44511a6f8e3b4998c13e542bdf51dab8",
+      "run": "41119787918",
+      "packageCount": 70,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.5.0-distribution.md",
+      "changes": "Native conversations, incremental evidence, Room situations, shared budgets and prepared notices.",
+      "upgrade": "Apply Rooms 020 for native conversations. The optional evidence, operations and memory ledgers have separate setup.",
+      "manifestDigest": "sha256-M4OAGurq/Y+/sbfFdEsxWPnuepzqr7zLpQdedmkRktQ="
+    },
+    {
+      "version": "1.4.0",
+      "frameworkPublishedAt": "2026-10-23T03:37:53.711Z",
+      "sourceCommit": "efb6e976a98b487d7e82d05e64d6b0f7be6f22ca",
+      "run": "39893775787",
+      "packageCount": 70,
+      "method": "direct-oidc-with-interactive-bootstrap",
+      "upgradeNotes": "docs/releases/1.4.0-distribution.md",
+      "changes": "Room Planner, reviewed persistent memory and versioned artifacts.",
+      "upgrade": "Apply Rooms 019 and workflows 001 for Planner. Configure optional memory and artifact ledgers separately.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.3.0",
+      "frameworkPublishedAt": "2026-10-15T22:42:20.359Z",
+      "sourceCommit": "f74520d4b5103821131d081a30193d4fa811f4a7",
+      "run": "38609663641",
+      "packageCount": 68,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.3.0-preparation.md",
+      "changes": "Edge Runner Hub and portable Runner client.",
+      "upgrade": "Review the optional Runner Hub lease persistence setup in the upgrade notes.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.2.0",
+      "frameworkPublishedAt": "2026-09-30T23:53:07.060Z",
+      "sourceCommit": "5309bd3e15dae06f3aad3333d97d53dc7bdb495b",
+      "run": "36791383517",
+      "packageCount": 66,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/stable1-2-distribution-20260930.md",
+      "changes": "Opt-in standalone governed external actions.",
+      "upgrade": "Apply optional action-control migrations explicitly when adopting the adapters.",
+      "manifestDigest": "sha256-K61f3vF9OudcR4RCDS2JBUWH/7gsRqh7fsZee9kHhtA="
+    },
+    {
+      "version": "1.1.0",
+      "frameworkPublishedAt": "2026-09-29T16:37:50.432Z",
+      "sourceCommit": "38389ebd84291674f8046b08a4fbf460075b28d1",
+      "run": "36593675509",
+      "packageCount": 66,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/stable1-1-distribution-20260929.md",
+      "changes": "Opt-in instruction and purpose governance, optional Jev adapter and continuity controls.",
+      "upgrade": "Apply PostgreSQL migrations 013\u2013018 before enabling the coordinated governance composition.",
+      "manifestDigest": null
+    },
+    {
+      "version": "1.0.0",
+      "frameworkPublishedAt": "2026-09-22T22:36:14.864Z",
+      "sourceCommit": "d59e59e452711c834728470f93953c93908da1a3",
+      "run": "35789321231",
+      "packageCount": 65,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/stable1-distribution-20260922.md",
+      "changes": "First coordinated stable cohort and public compatibility policy.",
+      "upgrade": "Review the production guide and preview migration procedure before upgrading.",
+      "manifestDigest": null
+    }
+  ]
+}
