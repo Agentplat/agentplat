@@ -23,10 +23,14 @@ a run in their documented environment.
 | [collective-runtime.mjs](../../examples/collective-runtime.mjs) | Built workspace | None | 2026-12-12 | Unmeasured | Adoption paths | Process exit |
 | [collective-sync-multiprocess](../../examples/collective-sync-multiprocess/README.md) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [continuous-role-alignment.mjs](../../examples/continuous-role-alignment.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
+| [delivery-receipts](../../examples/delivery-receipts/README.md) | Built workspace, in-memory destination | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
+| [enterprise-operations](../../examples/enterprise-operations/README.md) | Built workspace, PostgreSQL binaries for the restore rehearsal | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
 | [execution-checkpoint-handoff-multiprocess](../../examples/execution-checkpoint-handoff-multiprocess/README.md) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [governed-collective-runtime.mjs](../../examples/governed-collective-runtime.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [incremental-followup.mjs](../../examples/incremental-followup.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
+| [mesh-authority](../../examples/mesh-authority/README.md) | Built workspace, ephemeral peer keys | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
 | [mesh-multiprocess](../../examples/mesh-multiprocess/README.md) | Built workspace, PostgreSQL, loopback | None for local services | Unverified locally | Unmeasured | Adoption paths | Let the launcher stop child processes |
+| [minimal-runtime.mjs](../../examples/minimal-runtime.mjs) | Built workspace | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
 | [multi-agent-session.mjs](../../examples/multi-agent-session.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [next-multi-agent-sse](../../examples/next-multi-agent-sse/README.md) | Node 22+, separate locked install | Optional provider | Unverified locally | Unmeasured | Adoption paths (build) | Stop the local server |
 | [npm-room-review](../../examples/npm-room-review/README.md) | Node 20.19.3+, npm registry | None | 2026-12-12 | 0.61 s cold npm ci | Adoption paths | Keep the copied project and rerun npm start |
@@ -34,7 +38,10 @@ a run in their documented environment.
 | [planner-operations.mjs](../../examples/planner-operations.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [planning-artifacts-multiprocess](../../examples/planning-artifacts-multiprocess/README.md) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [portable-agent-adapter.mjs](../../examples/portable-agent-adapter.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
+| [portable-model-execution](../../examples/portable-model-execution/) | Built workspace, simulated model endpoints | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
+| [private-conversation-context](../../examples/private-conversation-context/README.md) | Built workspace, in-memory store | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
 | [quick-run.mjs](../../examples/quick-run.mjs) | Built workspace | None | 2026-12-12 | Unmeasured | Adoption paths | Process exit |
 | [rooms-api](../../examples/rooms-api/README.md) | Built workspace, separate locked install, PostgreSQL; or Compose | Optional live provider | 2026-12-12 (local PostgreSQL) | 1.86 s median integration check | Adoption paths | Stop API or use Compose down and retain the DB |
+| [rooms-review](../../examples/rooms-review/README.md) | Node 24+, built Rooms, SQLite | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Stop the loopback server and retain the review database |
 | [runner-hub](../../examples/runner-hub/README.md) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [threaded-planner.mjs](../../examples/threaded-planner.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |

@@ -26,17 +26,20 @@ test("Planner preparation and interrupted enqueue preserve a single delivery ide
     noticeId: prepared.noticeId,
     stage: "prepared",
   });
-  await assert.rejects(
-    interrupted.planner.runOnce(example.scope),
-    /Lost the enqueue/,
-  );
+  await interrupted.planner.runOnce(example.scope);
   const queued = await interrupted.inspect();
   assert.equal(queued.stage, "queued");
   assert.equal(queued.noticeId, prepared.noticeId);
   const before = await interrupted.planner.get(example.scope);
   assert.equal(before.notifications[0].delivered, false);
 
+  assert.equal(before.notifications[0].deliveryRetry.failures, 1);
+  assert.equal(before.notifications[0].deliveryRetry.lastFailure, "delivery");
   const resumed = example.startWorker();
+  example.advanceClock(999);
+  const waiting = await resumed.planner.runOnce(example.scope);
+  assert.equal(waiting.notifications[0].delivered, false);
+  example.advanceClock(1);
   const after = await resumed.planner.runOnce(example.scope);
   assert.equal(after.notifications[0].delivered, true);
   await resumed.planner.runOnce(example.scope);

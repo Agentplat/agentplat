@@ -105,12 +105,12 @@ registration. Use `replacePlatform` to update an existing registration.
 
 ## Run directly with a deterministic adapter
 
-The [minimal runtime example](../../examples/minimal-runtime.mjs) uses
+The [minimal runtime example](https://github.com/Agentplat/agentplat/blob/main/examples/minimal-runtime.mjs) uses
 `createMockRuntime` from `@agentplat/runtime-mock` and validation errors from
 `@agentplat/core`. It supplies the agent and execution context explicitly and
-prints the same greeting as the [facade quick run](../../examples/quick-run.mjs).
+prints the same greeting as the [facade quick run](https://github.com/Agentplat/agentplat/blob/main/examples/quick-run.mjs).
 It runs locally without credentials, model calls, or a database. The
-[equivalence tests](../../tests/minimal-runtime-example.test.mjs) compare
+[equivalence tests](https://github.com/Agentplat/agentplat/blob/main/tests/minimal-runtime-example.test.mjs) compare
 provider arguments and results with a fixed clock and IDs. They also cover
 tenant and credential scoping, validation, provider failures, stream events,
 and cancellation with the deterministic mock adapter.

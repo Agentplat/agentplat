@@ -8,7 +8,17 @@ const index = new URL(
 const noCleanup = "Process exit";
 const unmeasured = "Unmeasured";
 const adoption = "Adoption paths";
+const localExample = (requirements, cleanup = noCleanup) => [
+  requirements, "None", "2026-12-14 (local synthetic checks)", unmeasured, "CI", cleanup,
+];
 const details = new Map([
+  ["delivery-receipts", localExample("Built workspace, in-memory destination")],
+  ["enterprise-operations", localExample("Built workspace, PostgreSQL binaries for the restore rehearsal")],
+  ["mesh-authority", localExample("Built workspace, ephemeral peer keys")],
+  ["minimal-runtime.mjs", localExample("Built workspace")],
+  ["portable-model-execution", localExample("Built workspace, simulated model endpoints")],
+  ["private-conversation-context", localExample("Built workspace, in-memory store")],
+  ["rooms-review", localExample("Node 24+, built Rooms, SQLite", "Stop the loopback server and retain the review database")],
   [
     "npm-room-review",
     [

@@ -56,6 +56,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run audit:dependencies:production
       - run: pnpm run check
+      - name: Verify local examples and delivery recovery
+        run: |
+          pnpm --dir examples/rooms-api install --ignore-workspace --frozen-lockfile --ignore-scripts
+          node --test examples/delivery-receipts/*.test.mjs examples/enterprise-operations/*.test.mjs \
+            examples/mesh-authority/*.test.mjs examples/private-conversation-context/*.test.mjs \
+            examples/rooms-review/*.test.mjs examples/rooms-api/test/{operation,telemetry}.test.mjs \
+            experiments/room-quality-regression/run.test.mjs
       - name: Verify persistent Morphogenesis and paper evidence
         run: |
           node examples/agent-morphogenesis/persistent.mjs /tmp/morphogenesis-persistent-ci
