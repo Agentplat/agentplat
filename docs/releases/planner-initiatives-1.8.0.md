@@ -1,5 +1,8 @@
 # AgentPlat 1.8.0 — host-authorized Planner initiatives
 
+> Historical preparation snapshot. See the [published 1.8.0 entry](../../CHANGELOG.md#180)
+> and the [stable distribution history](stable-history.json) for the release evidence.
+
 Status: prepared release; registry publication and clean-consumer verification
 must complete before this version is announced as available.
 

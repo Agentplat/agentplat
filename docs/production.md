@@ -5,9 +5,8 @@ production. This is a maintainer-reported deployment statement, not a published
 customer study: package versions, workload, observation period and incident
 metrics have not yet been recorded here. It does not expand the paper's evidence.
 
-AgentPlat 1.4.0 is published on npm under `latest` across 70 packages. See the
-[verified 1.4.0 distribution record](releases/1.4.0-distribution.md). The published
-consumer checks demonstrate bounded integration, not production-scale validation.
+See the [release channels](release-channels.md) for the stable cohort and
+its distribution evidence. Published consumer checks cover bounded integration.
 
 ## Supported application boundaries
 
@@ -29,7 +28,7 @@ supply development defaults; applications must configure their actual host.
 
 ## Adopting the current release
 
-Select the exact 1.4.0 versions for the AgentPlat packages your application uses
+Select matching exact versions for the AgentPlat packages your application uses
 and retain its lockfile. Review the [Planner migration guide](releases/room-planner-1.4.0-adoption.md)
 and [persistent-memory consumer guide](getting-started/persistent-memory-consumer.md)
 when enabling those optional profiles. Package installation does not apply schema

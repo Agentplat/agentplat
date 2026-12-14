@@ -1,23 +1,19 @@
-# Release-level OIDC publication (activation authorized; setup in progress)
+# npm publication policy
 
-The owner requested preparation of this alternative after interactive staged
-approval failed to reuse a passkey across the coordinated package cohort.
-The owner subsequently authorized activation and preparation of 1.0.0. The
-reviewed implementation is integrated. External configuration is being installed;
-publication remains blocked until every package relationship is verified and the
-explicit flags are enabled. No repeated activation approval is required.
+AgentPlat uses [release-level OIDC](../../.github/workflows/release-direct.yml)
+for coordinated stable publication. The [stable distribution history](../releases/stable-history.json)
+records the actual method, source commit, package count, workflow run and known
+manifest digest for each 1.x release. The [1.11.0 distribution record](../releases/1.11.0-distribution.md)
+links the verified 71-package manifest and archive. The 1.4.0 record identifies
+its two interactive package bootstraps.
 
-## Change in authority
-
-The existing `release.yml` / `npm-production` relationship remains stage-only.
-A separate `release-direct.yml` / `npm-release` relationship would allow public
-publication from CI after one protected deployment approval for the exact release.
-The package registry would no longer require a separate passkey approval for
-each package through this relationship. Account 2FA stays enabled; no long-lived
-npm token is created. This deliberately changes the current security boundary:
-trusted CI becomes able to publish publicly after release-level authorization.
-A compromise of that authorized workflow/environment is therefore a publication
-risk; it must not be described as equivalent to per-package human approval.
+The publishing job uses the `npm-release` protected environment and a single
+approval of the exact prepared cohort. npm trusts that workflow/environment
+identity with direct publication permission. Account 2FA stays enabled, and
+the workflow uses short-lived OIDC credentials. The separate
+[historical stage-only policy](npm-release-security.md) applies to
+[release.yml](../../.github/workflows/release.yml) and `npm-production`, where
+npm requires individual approval of staged bytes with 2FA.
 
 ## Execution and checks
 
@@ -55,52 +51,37 @@ publisher verifies existing versions rather than rebuilding, republishing or
 silently repairing tags. A mismatched existing version requires investigation.
 The progress report is diagnostic; registry evidence determines resume behavior.
 
-## Authorized activation procedure
+## Required configuration and release record
 
-After the reviewed code is integrated and required CI passes:
+- `npm-release` requires the repository owner as its exact reviewer, allows
+  owner self-approval and disables administrator bypass. Its only deployment
+  rule is the protected `main` branch. The workflow verifies the original and
+  rerun actor identities and checks branch protection.
+- The npm trusted publisher for each admitted package must match organization
+  `Agentplat`, repository `agentplat`, workflow `release-direct.yml` and
+  environment `npm-release`, with direct publish permission. The historical
+  stage-only relationship uses its own workflow and environment.
+- Check prerequisites with
+  `AGENTPLAT_NPM_RELEASE_MODE=direct node scripts/verify-npm-release-governance.mjs`.
+  The [governance verifier](../../scripts/verify-npm-release-governance.mjs)
+  checks GitHub controls and the repository/environment gates. The gates
+  are `AGENTPLAT_NPM_DIRECT_RELEASE_ENABLED` and
+  `AGENTPLAT_NPM_DIRECT_PUBLISH_CONFIRMED`. Inspect npm trusted publisher
+  settings separately when onboarding a package or changing a relationship.
+- Review the [prepared manifest](../../scripts/prepare-npm-release-artifacts.mjs)
+  `npm-release-artifacts-v1.json` and exact tarballs from the dry-run. The
+  owner approval binds the reviewed source and artifact set to the protected
+  job. Reconcile the workflow evidence with the dry-run manifest before
+  announcing the cohort.
+- After publication, the [registry verifier](../../scripts/verify-npm-release-provenance.mjs)
+  and [clean consumer](../../scripts/verify-registry-consumer.mjs) must pass.
+  Record the source, manifest digest, workflow run and any bootstrap
+  exceptions. See the [distribution review commands](../releases/distribution-review.md)
+  for local checks, release drafts and software citation.
 
-- Create `npm-release` with administrator bypass disabled and exactly GitHub user
-  `douglas-grishen` (ID `207043696`) as reviewer; allow that owner to approve his own
-  release. Use **selected branches and tags**, with exactly one **branch** rule
-  named `main`. Do not use a wildcard or a tag rule. The workflow additionally
-  requires GitHub to report `main` as protected.
-- For each of the 65 already-existing npm packages, add a trusted publisher tied
-  to organization `Agentplat`, repository `agentplat`, workflow filename
-  `release-direct.yml`, environment `npm-release`, with direct `npm publish`
-  permission. Retain the original stage-only publisher as a separate relationship.
-  Verify the actual package settings; do not assume that saving a name validates
-  the relationship. This initial setup may require npm account authentication.
-- Only after those relationships are checked, set the environment variable
-  `AGENTPLAT_NPM_DIRECT_PUBLISH_CONFIRMED=true` in `npm-release`.
-- Enable last: set repository variable `AGENTPLAT_NPM_DIRECT_RELEASE_ENABLED=true`.
-  Run `AGENTPLAT_NPM_RELEASE_MODE=direct node scripts/verify-npm-release-governance.mjs`
-  using the authenticated maintainer CLI. It checks the owner, exact main-only
-  deployment rule, enablement flags and existing main/Actions protections.
-- Prepare a fresh coordinated version and run a dry-run first. Then dispatch the
-  same reviewed main source with `dry_run=false`, tag `latest` for 1.0.0 (`next` for prereleases), scope `all`.
-  After preparation passes, approve the one environment deployment, or use
-  `node scripts/approve-owner-npm-release.mjs RUN_ID --direct` on the owner's
-  behalf. It refuses foreign original/rerun actors, failed preparation, another
-  workflow, disabled flags or a different environment.
-
-The flags are not proof of npm permissions: a maintainer must verify the package
-publisher settings. Only npm's actual OIDC exchange can establish the final
-provider configuration works. That live test has not been performed for this
-prepared profile, and cannot be claimed from fixture tests.
-
-## Existing beta.9 and migration
-
-Beta.9 is already partially public, and other beta.9 versions remain staged.
-Staged and public versions share npm's version uniqueness constraint. The new
-publisher must not overwrite them, automatically reject staging, unpublish a
-version or move old tags to disguise this partial release.
-
-Use a fresh coordinated version, proposed `1.0.0`, after checking current
-registry availability. Bump all package manifests through the existing version
-script, add the supported release-line entry, regenerate/verify the lockfile if
-needed, and produce a NEW manifest from the approved source. The 1.0.0 version bump is prepared; publication is still pending. Historical paper
-and beta.9 artifacts keep their original source references. Handling leftover
-private staging is a separate, explicitly authorized cleanup.
+The historical beta.9 cohort used staging and remained partially public.
+The unpublished beta.10 candidate was superseded by 1.0.0. Keep their
+original source references and immutable published versions.
 
 ## Disable / rollback
 
@@ -116,7 +97,8 @@ Tests cover disabled flags, foreign actors/workflows/branches, incomplete archiv
 changed bytes, lifecycle scripts, symlinks, dependency order/cycles, publication
 failure, exact reruns and altered signatures/provenance/tags. Simulated publisher
 calls never contact npm for writes. The cryptographic byte/signature reader was
-also checked read-only against already-public beta.9 packages.
+also checked read-only against already-public beta.9 packages. See the stable
+release records for results from completed direct publications.
 
 - [npm trusted publishing and allowed actions](https://docs.npmjs.com/trusted-publishers/)
 - [npm staged publishing](https://docs.npmjs.com/staged-publishing/)

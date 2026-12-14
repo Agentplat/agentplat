@@ -71,7 +71,7 @@ schema were not accessed during this work.
 
 ## Exact reproducible bundle
 
-[Bundle receipt and per-package hashes](../../release-artifacts/memory-preview/2026-10-17T23-22-00.044Z-596575b1a4f2/bundle.json)
+Bundle receipt and per-package hashes (local file): `release-artifacts/memory-preview/2026-10-17T23-22-00.044Z-596575b1a4f2/bundle.json`
 
 - Source commit: `eb681e20c0c8dfd039dfc9f912aba3976c0da49f`, dirty flag `false`.
 - Selected-source SHA-256: `596575b1a4f26c0167104b01cc55bc9e11b6c5885c1c38b9e5c8082f4d4bdb41`.
@@ -90,6 +90,13 @@ AGENTPLAT_POSTGRES_TEST=1 PGDATABASE=postgres \
 ```
 
 Generated artifacts are ignored by Git and must be retained/transferred as a whole.
+To regenerate comparable source evidence, use a checkout of the recorded
+clean source commit with the recorded tool versions, install with
+`pnpm install --frozen-lockfile`, then run
+`AGENTPLAT_POSTGRES_TEST=1 node scripts/verify-memory-consumer.mjs` with an
+isolated test PostgreSQL connection. The command writes a new dated bundle and
+receipt. Replaying the original hashes requires the retained original bundle.
+
 This receipt supersedes the earlier dirty-checkout preview for adoption.
 
 ## Review/consumer boundary
