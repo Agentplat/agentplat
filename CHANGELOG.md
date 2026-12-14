@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an opt-in enterprise Rooms HTTP profile with required actor identity and
+  a profile-aware OpenAPI contract for message reads and execution sessions.
+
 - Add Groq and Mistral endpoint presets and explicit-endpoint Azure OpenAI /
   Microsoft Foundry and Amazon Bedrock Chat Completions presets to the existing
   model adapter. Add shared contract tests and an opt-in joint provider smoke

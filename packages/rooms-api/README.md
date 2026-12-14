@@ -33,13 +33,22 @@ authenticator that resolves its verified identity to an AgentPlat
 
 ```ts
 const app = createRoomsApp({
+  profile: "enterprise",
   service,
   auth: async (request) => {
     const identity = await authenticateWithYourIdentityProvider(request);
-    return identity ? { tenantId: identity.tenantId } : null;
+    return identity ? { tenantId: identity.tenantId, actor: identity.actor } : null;
   },
 });
 ```
+
+The enterprise profile requires an explicit host authenticator at startup and
+requires a human, machine or system actor ID on authenticated routes. It binds
+approval request and decision actors to that identity. Supply the Room
+participant ID through the host's verified membership mapping. Injected route
+groups with their own authentication, such as runner routes, retain that
+boundary. Apply host authorization to the routes and resources you expose.
+See the [enterprise integration recipe](../../docs/getting-started/integration-controls.md).
 
 Successful API responses use `{ "data": ... }`; errors use
 `{ "error": { "code", "message", "details"? } }`. Tenant IDs supplied in
@@ -67,6 +76,14 @@ deployment.
 - `POST /approvals/:approvalId/expire` (authorized machine/system actor only)
 - `GET /rooms/:roomId/events` (optional `cursor` and `limit` for bounded pages)
 
+When native conversation reads are enabled through `conversations`:
+
+- `GET /rooms/:roomId/messages` accepts `threadId` or `rootsOnly=true`, with an
+  optional `limit` (1–200, default 50) and opaque `cursor`.
+- `GET /rooms/:roomId/messages/:messageId` looks up a message in that Room.
+
+Reuse the query filters when passing `nextCursor` as a query value.
+
 When an optional `RoomExecutionCoordinator` is injected:
 
 - `GET /rooms/:roomId/execution-sessions/:sessionId`
@@ -77,6 +94,31 @@ Applications may additionally inject an execution event stream to expose
 `GET /rooms/:roomId/execution-sessions/:sessionId/events/stream` using the
 versioned AgentPlat SSE envelope. Authenticated actor identity overrides any
 request-body participant identifier.
+
+### OpenAPI for message reads and execution
+
+Export a document matching the enabled routes. Local describes the default
+tenant header. Enterprise describes the reference bearer integration.
+
+```sh
+node --input-type=module -e '
+import { createRoomsOpenApi } from "@agentplat/rooms-api";
+console.log(JSON.stringify(createRoomsOpenApi({
+  profile: "enterprise",
+  conversations: true,
+  execution: true,
+}), null, 2));
+' > rooms.openapi.json
+python3 packages/rooms-api/examples/generate-python-client.py rooms.openapi.json rooms_client.py
+```
+
+The OpenAPI 3.1 document covers message lookup and paging, execution session
+lookup, intervention submission, and resume-by-sequence event reads.
+`executionEventStream: true` adds the optional SSE route when execution is
+enabled. The generator supports the JSON routes. The loopback transport test
+exercises message paging, authenticated intervention and event replay.
+Room lifecycle, writes outside the intervention route, approvals, Room event
+pages and other optional route groups still need machine-readable contracts.
 
 When an optional `AgentDefinitionRegistry` is injected:
 

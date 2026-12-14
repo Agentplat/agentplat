@@ -356,6 +356,10 @@ importers:
       '@agentplat/core':
         specifier: workspace:^
         version: link:../core
+    devDependencies:
+      jose:
+        specifier: 6.2.3
+        version: 6.2.3
 
   packages/autonomy:
     dependencies:
@@ -1097,6 +1101,9 @@ importers:
         specifier: 4.13.9
         version: 4.13.9
     devDependencies:
+      '@agentplat/auth':
+        specifier: workspace:^
+        version: link:../auth
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

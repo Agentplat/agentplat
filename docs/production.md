@@ -16,6 +16,10 @@ Use the exported APIs under the [stability contract](stability.md). Start from
 [integration controls](getting-started/integration-controls.md). Reference demos
 supply development defaults; applications must configure their actual host.
 
+Use the [enterprise operations dossier](security/enterprise-operations.md) to
+assign control owners and review recovery, data handling, audit and pause
+procedures for the selected deployment.
+
 | Deployment concern | Application configuration and acceptance check |
 | --- | --- |
 | Runtime and installation | Use a Node version supported by every selected package and adapter; the release includes a Node 22 consumer check. Pin coordinated package versions and commit the lockfile. |
