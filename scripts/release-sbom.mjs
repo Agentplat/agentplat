@@ -105,7 +105,7 @@ const resolved = JSON.parse(runNpm(sbomArgs));
 assert.equal(resolved.bomFormat, "CycloneDX");
 assert.ok(Array.isArray(resolved.components));
 for (const artifact of manifest.artifacts) {
-  const purl = `pkg:npm/${artifact.name.replace("@", "%40")}@${artifact.version}`;
+  const purl = `pkg:npm/${artifact.name.split("/").map(encodeURIComponent).join("/")}@${artifact.version}`;
   assert.ok(resolved.components.some((component) => component.purl === purl &&
     component.hashes?.some(({ alg, content }) =>
       alg === "SHA-512" && content === sha512Hex(artifact.integrity))),
