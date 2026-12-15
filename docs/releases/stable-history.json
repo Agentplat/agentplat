@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.12.0",
+      "frameworkPublishedAt": "2026-12-15T04:30:15.486Z",
+      "sourceCommit": "e7ec0ce1a8f42cd059ff6a71d7e6867a7a028208",
+      "run": "49459736331",
+      "packageCount": 71,
+      "method": "direct-oidc",
+      "upgradeNotes": "docs/releases/1.12.0-distribution.md",
+      "changes": "Recover interrupted workflow receipts and Planner deliveries, check actor permissions before effects, and handle incomplete model streams. Includes an optional enterprise HTTP profile and a version-pinned Python client generator.",
+      "upgrade": "Upgrade all AgentPlat dependencies together. Back up schemas and pause writers before applying Rooms 021, Workflows 002, Mesh 005 and Collective Sync 003 where those adapters are installed.",
+      "manifestDigest": "sha256-KAAjZEzc6oJVBIYTeJxrcDE2Vyix4ZYa9zabS19mSEE="
+    },
+    {
       "version": "1.11.0",
       "frameworkPublishedAt": "2026-12-12T03:12:05.596Z",
       "sourceCommit": "1febc7bead9d17e04da9778b894faf8bcf614600",
@@ -142,7 +154,7 @@
       "method": "direct-oidc",
       "upgradeNotes": "docs/releases/stable1-1-distribution-20260929.md",
       "changes": "Opt-in instruction and purpose governance, optional Jev adapter and continuity controls.",
-      "upgrade": "Apply PostgreSQL migrations 013\u2013018 before enabling the coordinated governance composition.",
+      "upgrade": "Apply PostgreSQL migrations 013–018 before enabling the coordinated governance composition.",
       "manifestDigest": null
     },
     {

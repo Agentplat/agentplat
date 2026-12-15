@@ -3,7 +3,7 @@
 AgentPlat uses one fixed version per coordinated release cohort.
 This source tree coordinates **1.12.0** across **71 publishable packages**.
 See the [public package catalog](../config/public-packages.json) for the
-inventory. The [1.11.0 distribution record](https://doc.agentplat.com/releases/1.11.0)
+inventory. The [1.12.0 distribution record](https://doc.agentplat.com/releases/1.12.0)
 reports that the full cohort was verified under npm `latest` at publication.
 See the [stable changelog](../CHANGELOG.md) and [distribution history](releases/stable-history.json) for historical cohorts and source evidence.
 

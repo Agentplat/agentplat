@@ -10,7 +10,7 @@ that the digest has yet to be recovered and reviewed for this index.
 node scripts/release-distribution.mjs --check
 node scripts/release-distribution.mjs --remote
 node scripts/release-distribution.mjs --draft
-node scripts/release-distribution.mjs --citation 1.11.0
+node scripts/release-distribution.mjs --citation 1.12.0
 ```
 
 The local check requires Git history. The remote check reads npm and GitHub,

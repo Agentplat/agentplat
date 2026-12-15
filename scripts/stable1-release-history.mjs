@@ -22,6 +22,7 @@ export const stable1Releases = [
   ["1.9.0", "50f14c4a910e04cd82c3ec2ff2fc9df549a48770"],
   ["1.10.0", "cc1d9b741fe0de72a04bb7541dff7794de025998"],
   ["1.11.0", "1febc7bead9d17e04da9778b894faf8bcf614600"],
+  ["1.12.0", "e7ec0ce1a8f42cd059ff6a71d7e6867a7a028208"],
 ];
 export async function compareStable1ReleaseSurfaces(root, currentRecords) {
   const temp = await mkdtemp(path.join(tmpdir(), "agentplat-stable1-surface-"));

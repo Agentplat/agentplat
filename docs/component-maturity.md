@@ -3,7 +3,7 @@
 This is the editorial entry point for adoption status. Source availability,
 registry distribution, executable checks and operational evidence answer
 different questions. See [release channels](release-channels.md) for the current
-stable cohort and the [verified distribution record](https://doc.agentplat.com/releases/1.11.0)
+stable cohort and the [verified distribution record](https://doc.agentplat.com/releases/1.12.0)
 for its registry and consumer checks.
 The [stability contract](stability.md) governs API compatibility independently of
 operational evidence.
@@ -13,7 +13,7 @@ operational evidence.
 | Component                             | Source / available integration                                                                     | Reproducible checks                                             | Operational evidence / adopter obligations                                                             |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Framework, model adapters, sessions   | Public facade, mock and real-model adapters; optional Redis sessions                               | `example:quick`, `example:sessions`, framework DX tests         | Local examples; choose model endpoint, credentials and session persistence                             |
-| Agent Rooms and Planner | Rooms, PostgreSQL persistence, Planner objectives/reports/budgets/review and workflow bridge | Published registry consumers for Planner and PostgreSQL | Opt-in; explicit Rooms 019/workflows 001 migrations; host owns identity, admission, prices and operational recovery |
+| Agent Rooms and Planner | Rooms, PostgreSQL persistence, Planner objectives/reports/budgets/review and workflow bridge | Published registry consumers for Planner and PostgreSQL | Opt-in; explicit Rooms 021/workflows 002 migrations; host owns identity, admission, prices and operational recovery |
 | Persistent memory and reviewed definitions | Stable-agent memory revisions, reviewed definition coordinates and optional PostgreSQL ledger | Published npm consumer, strict public types and isolated PostgreSQL scenarios | Separate opt-in memory ledger; host owns identity mapping, audience authorization, retention and private snapshot handling |
 | Application artifacts | Tenant-scoped immutable revisions, PostgreSQL CAS/outbox and optional agent tools | Published registry consumer, migrations, CAS and outbox retry | Tools are opt-in; host owns authorization, delivery, retention and HTML isolation. No PDF/XLSX/PPTX generator is published |
 | Governed Durable Workflows            | Core runner, PostgreSQL, Rooms and Temporal adapters exist                                         | Workflow public contract tests, conformance and adapter checks  | In-memory runner has no restart guarantee; configure durable stores, timers and effect reconciliation  |
@@ -32,9 +32,9 @@ export or every combination of adapters.
 
 ## Distribution
 
-The protected 1.11.0 workflow published 71/71 packages via OIDC and verified
+The protected 1.12.0 workflow published 71/71 packages via OIDC and verified
 npm `latest` at publication.
-The [release record](https://doc.agentplat.com/releases/1.11.0) documents
+The [release record](https://doc.agentplat.com/releases/1.12.0) documents
 package byte, signature, tag, source provenance and clean consumer checks.
 These checks establish distribution and bounded integration for the exercised
 configurations.
