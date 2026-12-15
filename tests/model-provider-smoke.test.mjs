@@ -200,3 +200,43 @@ test('an optional probe fails on invalid JSON independently of text and streamin
     },
   ]);
 });
+
+test('custom Chat Completions probes require an explicit endpoint and keep secrets out of results', async () => {
+  const env = { COMPATIBLE_MODEL: 'fixture-model' };
+  assert.deepEqual(planProviderSmoke(env, ['compatible'])[0].missing, [
+    'COMPATIBLE_BASE_URL',
+  ]);
+  const plan = planProviderSmoke(
+    {
+      ...env,
+      COMPATIBLE_BASE_URL: 'http://127.0.0.1:8123/v1',
+    },
+    ['compatible']
+  );
+  assert.deepEqual(plan[0].missing, []);
+  const { chatModel } = await import('@agentplat/model-openai-compatible');
+  const urls = [];
+  const results = await runProviderSmoke(plan, (options) =>
+    chatModel({
+      ...options,
+      fetch: async (url, init) => {
+        urls.push(url);
+        assert.ok(!new Headers(init.headers).has('authorization'));
+        const body = JSON.parse(init.body);
+        assert.equal(body.model, 'fixture-model');
+        if (body.stream)
+          return new Response(
+            'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+          );
+        return Response.json({
+          choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }],
+        });
+      },
+    })
+  );
+  assert.deepEqual(results, [{ provider: 'compatible', status: 'passed' }]);
+  assert.deepEqual(
+    urls,
+    Array(2).fill('http://127.0.0.1:8123/v1/chat/completions')
+  );
+});

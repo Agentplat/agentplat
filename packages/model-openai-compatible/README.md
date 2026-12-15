@@ -148,6 +148,10 @@ node scripts/smoke-model-providers.mjs --providers=ollama --capabilities=tools,j
 Without `--live`, the script only checks configuration and makes no network
 requests. Without `--providers`, it selects all eight named presets. `compatible`
 is a generic endpoint option and is not part of the named-provider cohort.
+Select it explicitly with `--providers=compatible`. Set `COMPATIBLE_MODEL`
+and `COMPATIBLE_BASE_URL` to the intended model and Chat Completions API root.
+A credential in `COMPATIBLE_API_KEY` is optional. The live JSON report includes
+the configured model identifier. Review the identifier before sharing it.
 Configure the selected providers with these environment variable prefixes:
 
 | Preset | Prefix | Required suffixes |

@@ -16,7 +16,11 @@ export function planProviderSmoke(env, selected = providers.map(([id]) => id)) {
   if (selected.length === 0 || new Set(selected).size !== selected.length)
     throw new Error('Select at least one provider without duplicates');
   return selected.map((provider) => {
-    const preset = providers.find(([id]) => id === provider);
+    // A custom endpoint must be requested explicitly, never by the default run.
+    const preset =
+      provider === 'compatible'
+        ? ['compatible', 'COMPATIBLE', false, true]
+        : providers.find(([id]) => id === provider);
     if (!preset) throw new Error(`Unknown provider: ${provider}`);
     const [, prefix, needsKey, needsURL] = preset;
     const model = env[`${prefix}_MODEL`]?.trim();
@@ -225,7 +229,7 @@ async function main() {
     index,
     { provider, status, textAndStream, probes },
   ] of results.entries()) {
-    if (!capabilities.length) {
+    if (!capabilities.length && provider !== 'compatible') {
       console.log(`${provider}: ${status}`);
       continue;
     }
@@ -236,8 +240,8 @@ async function main() {
         provider,
         model: plan[index].model,
         date,
-        textAndStream,
-        probes,
+        textAndStream: textAndStream ?? status,
+        probes: probes ?? {},
       })
     );
   }

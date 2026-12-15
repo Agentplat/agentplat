@@ -58,6 +58,32 @@ Live support varies by exact model, endpoint and deployment configuration.
 | `model-gemini` · GenerateContent REST/SSE | Yes / No / Yes / No | `fixture-model` · Text, native request routing, and stream interruptions | 2026-12-12 | Unknown |
 | `model-openai-compatible` · Chat Completions | Yes / Yes / Yes / Yes, with configuration overrides | `test-model` for Azure, Bedrock, Groq and Mistral preset transport. `fixture-model` for Gemini and Ollama routing and for text, streaming, tool calls, JSON, and image handling | 2026-12-12 | Unknown |
 
+### Local Chat Completions measurement
+
+On 2026-12-15, three consecutive runs of the compatible adapter passed the
+text, streaming, tool-call and JSON probes against Qwen2.5-0.5B-Instruct
+Q4_K_M, served locally by llama.cpp build 12774. Vision was untested.
+The result covers four synthetic requests per run on this one configuration.
+The hosted routes above still have no live result in this matrix.
+
+Use the [pinned model revision](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67)
+and verify the SHA-256 of `qwen2.5-0.5b-instruct-q4_k_m.gguf` against
+`74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`.
+Run the server on loopback and keep the weights outside the checkout.
+
+```sh
+llama-server -m "$MODEL_FILE" --host 127.0.0.1 --port 18257 -a Qwen2.5-0.5B-Instruct-Q4_K_M -c 2048 -np 1 -ngl 0 --seed 42 --temp 0 --jinja
+```
+
+In a second terminal, from the built workspace with Node 24:
+
+```sh
+unset COMPATIBLE_API_KEY
+export COMPATIBLE_BASE_URL=http://127.0.0.1:18257/v1
+export COMPATIBLE_MODEL=Qwen2.5-0.5B-Instruct-Q4_K_M
+node scripts/smoke-model-providers.mjs --providers=compatible --capabilities=tools,json --live
+```
+
 The compatible adapter retains its existing capability defaults. Set
 `capabilities` for your endpoint and selected model. Use the
 [optional provider probes](../packages/model-openai-compatible/README.md#joint-provider-smoke-test)
