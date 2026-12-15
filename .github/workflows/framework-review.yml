@@ -1,0 +1,33 @@
+name: Framework review comparison
+on:
+  pull_request:
+    paths:
+      - 'experiments/framework-review/**'
+      - '.github/workflows/framework-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/framework-review
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24.20.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Verify process recovery and single delivery on PostgreSQL
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          node measure.mjs --smoke > "$RUNNER_TEMP/review-smoke.json"
+          jq -e '.status == "passed" and (.trials | length == 9)' "$RUNNER_TEMP/review-smoke.json"

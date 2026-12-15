@@ -26,7 +26,7 @@ and acceptance check. Freeze exact package versions, lockfiles, persistence
 adapter, model and tool configuration, budgets and fixtures before recording
 outcomes. Have an experienced user of each framework review the adapter and
 record objections. The AgentPlat reference is the [proposal with recovery](../getting-started/recover-agent-coordination.md).
-The other framework adapters, version locks and reviewer feedback are pending.
+A [local comparison](../../experiments/framework-review/README.md) now supplies three version-locked adapters, deterministic review steps and two interruption scenarios. Independent adapter feedback, pilot baselines and external replications are pending.
 
 ## Measurements and acceptance
 

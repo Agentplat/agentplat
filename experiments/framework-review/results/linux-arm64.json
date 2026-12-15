@@ -1,0 +1,3798 @@
+{
+  "scope": "synthetic",
+  "status": "passed",
+  "rounds": 18,
+  "order": [
+    "012",
+    "120",
+    "201",
+    "210",
+    "102",
+    "021"
+  ],
+  "node": "v24.20.0",
+  "platform": "linux",
+  "arch": "arm64",
+  "hashes": {
+    "package-lock.json": "2b14f7e4504cd4b3de61fb14df1e19bc51560dbbae321ff83dfbba04c26dd528",
+    "contract.mjs": "9f5dddbd034786d93d716aee9ada780ac5810d43ea40e34791938a8b23e42d37",
+    "measure.mjs": "d1dc5ff67819df042d3440bacbbd1f060278a3232e3896caf623d64065ffd367",
+    "worker.mjs": "ea3b53936a5a1b425fda06e8a5967764bd8eb4b35f97a6836d264daf0f056c31",
+    "agentplat.mjs": "a58cf28a4a041e69de1f19075b6e0b2b7894e3cf299712aa2b9732c0c207bade",
+    "langgraph.mjs": "10dd15703211289f25a2c3191d0a45d9b5c18c92a52bbbf0d3e25a62bb43ce1b",
+    "mastra.mjs": "a3ed98e9650c2b09c626a92c4d9839d8e3e17cabb603caf5b7deb270c3a7c7db"
+  },
+  "trials": [
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-1",
+      "first": {
+        "phase": "first",
+        "ms": 38.870332999999995,
+        "cpuUs": 30490,
+        "peakKiB": 70464,
+        "writes": 1,
+        "elapsed": 88.46837499999947
+      },
+      "restart": null,
+      "peakKiB": 70464,
+      "workMs": 38.870332999999995,
+      "endToEndMs": 88.46837499999947,
+      "cpuUs": 30490
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-1",
+      "first": {
+        "phase": "first",
+        "ms": 28.60137500000002,
+        "cpuUs": 32953,
+        "peakKiB": 180368,
+        "writes": 1,
+        "elapsed": 215.4840839999997
+      },
+      "restart": null,
+      "peakKiB": 180368,
+      "workMs": 28.60137500000002,
+      "endToEndMs": 215.4840839999997,
+      "cpuUs": 32953
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-1",
+      "first": {
+        "phase": "first",
+        "ms": 37.464,
+        "cpuUs": 56297,
+        "peakKiB": 209836,
+        "writes": 1,
+        "elapsed": 353.8057920000001
+      },
+      "restart": null,
+      "peakKiB": 209836,
+      "workMs": 37.464,
+      "endToEndMs": 353.8057920000001,
+      "cpuUs": 56297
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 22.46954199999999,
+        "cpuUs": 25953,
+        "peakKiB": 180392,
+        "writes": 0,
+        "elapsed": 207.3635409999997
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.052875,
+        "cpuUs": 22334,
+        "peakKiB": 181076,
+        "writes": 1,
+        "elapsed": 203.6771659999995
+      },
+      "peakKiB": 181076,
+      "workMs": 40.52241699999999,
+      "endToEndMs": 411.0407069999992,
+      "cpuUs": 48287
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 24.45912500000003,
+        "cpuUs": 44977,
+        "peakKiB": 210156,
+        "writes": 0,
+        "elapsed": 316.3311670000003
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.963332999999977,
+        "cpuUs": 46661,
+        "peakKiB": 209404,
+        "writes": 1,
+        "elapsed": 345.3188339999997
+      },
+      "peakKiB": 210156,
+      "workMs": 49.422458000000006,
+      "endToEndMs": 661.650001,
+      "cpuUs": 91638
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 25.305249999999994,
+        "cpuUs": 20218,
+        "peakKiB": 69476,
+        "writes": 0,
+        "elapsed": 72.52079200000026
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.715959000000005,
+        "cpuUs": 14596,
+        "peakKiB": 68788,
+        "writes": 1,
+        "elapsed": 63.35112500000014
+      },
+      "peakKiB": 69476,
+      "workMs": 43.021209,
+      "endToEndMs": 135.8719170000004,
+      "cpuUs": 34814
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 32.80583300000001,
+        "cpuUs": 49059,
+        "peakKiB": 210684,
+        "writes": 1,
+        "elapsed": 329.4303749999999
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.57566700000001,
+        "cpuUs": 28231,
+        "peakKiB": 209600,
+        "writes": 0,
+        "elapsed": 311.94700099999955
+      },
+      "peakKiB": 210684,
+      "workMs": 43.38150000000002,
+      "endToEndMs": 641.3773759999995,
+      "cpuUs": 77290
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 29.909749999999995,
+        "cpuUs": 24790,
+        "peakKiB": 69920,
+        "writes": 1,
+        "elapsed": 73.80854100000033
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.342625000000005,
+        "cpuUs": 5288,
+        "peakKiB": 67416,
+        "writes": 0,
+        "elapsed": 50.44408400000066
+      },
+      "peakKiB": 69920,
+      "workMs": 36.252375,
+      "endToEndMs": 124.25262500000099,
+      "cpuUs": 30078
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-1",
+      "first": {
+        "phase": "first",
+        "ms": 24.56491700000001,
+        "cpuUs": 28557,
+        "peakKiB": 181064,
+        "writes": 1,
+        "elapsed": 203.22737499999948
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 3.726083000000017,
+        "cpuUs": 3076,
+        "peakKiB": 178580,
+        "writes": 0,
+        "elapsed": 181.75962600000003
+      },
+      "peakKiB": 181064,
+      "workMs": 28.291000000000025,
+      "endToEndMs": 384.9870009999995,
+      "cpuUs": 31633
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 28.114499999999964,
+        "cpuUs": 46835,
+        "peakKiB": 209600,
+        "writes": 0,
+        "elapsed": 323.04475
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 27.69350000000003,
+        "cpuUs": 44026,
+        "peakKiB": 210040,
+        "writes": 1,
+        "elapsed": 448.0896670000002
+      },
+      "peakKiB": 210040,
+      "workMs": 55.80799999999999,
+      "endToEndMs": 771.1344170000002,
+      "cpuUs": 90861
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 27.537499999999994,
+        "cpuUs": 21962,
+        "peakKiB": 70412,
+        "writes": 0,
+        "elapsed": 79.76020899999912
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 20.592874999999992,
+        "cpuUs": 16477,
+        "peakKiB": 69256,
+        "writes": 1,
+        "elapsed": 70.08150000000023
+      },
+      "peakKiB": 70412,
+      "workMs": 48.13037499999999,
+      "endToEndMs": 149.84170899999936,
+      "cpuUs": 38439
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 21.958,
+        "cpuUs": 25688,
+        "peakKiB": 180868,
+        "writes": 0,
+        "elapsed": 207.31004199999916
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 59.316958,
+        "cpuUs": 83369,
+        "peakKiB": 180304,
+        "writes": 1,
+        "elapsed": 252.73775000000023
+      },
+      "peakKiB": 180868,
+      "workMs": 81.274958,
+      "endToEndMs": 460.0477919999994,
+      "cpuUs": 109057
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 33.213667000000044,
+        "cpuUs": 48777,
+        "peakKiB": 209756,
+        "writes": 1,
+        "elapsed": 403.41970799999945
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.73391700000002,
+        "cpuUs": 36116,
+        "peakKiB": 209612,
+        "writes": 0,
+        "elapsed": 317.92120800000157
+      },
+      "peakKiB": 209756,
+      "workMs": 43.94758400000006,
+      "endToEndMs": 721.340916000001,
+      "cpuUs": 84893
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 25.902000000000015,
+        "cpuUs": 30220,
+        "peakKiB": 180548,
+        "writes": 1,
+        "elapsed": 205.88300000000163
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 5.34566700000002,
+        "cpuUs": 8989,
+        "peakKiB": 178744,
+        "writes": 0,
+        "elapsed": 198.67595800000163
+      },
+      "peakKiB": 180548,
+      "workMs": 31.247667000000035,
+      "endToEndMs": 404.55895800000326,
+      "cpuUs": 39209
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-2",
+      "first": {
+        "phase": "first",
+        "ms": 35.064166,
+        "cpuUs": 27786,
+        "peakKiB": 70076,
+        "writes": 1,
+        "elapsed": 87.14025000000038
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.907416999999995,
+        "cpuUs": 9135,
+        "peakKiB": 67296,
+        "writes": 0,
+        "elapsed": 59.61541699999907
+      },
+      "peakKiB": 70076,
+      "workMs": 45.971582999999995,
+      "endToEndMs": 146.75566699999945,
+      "cpuUs": 36921
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-2",
+      "first": {
+        "phase": "first",
+        "ms": 25.914417000000014,
+        "cpuUs": 30380,
+        "peakKiB": 181400,
+        "writes": 1,
+        "elapsed": 209.7177499999998
+      },
+      "restart": null,
+      "peakKiB": 181400,
+      "workMs": 25.914417000000014,
+      "endToEndMs": 209.7177499999998,
+      "cpuUs": 30380
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-2",
+      "first": {
+        "phase": "first",
+        "ms": 31.649417000000028,
+        "cpuUs": 48150,
+        "peakKiB": 209788,
+        "writes": 1,
+        "elapsed": 329.42679099999987
+      },
+      "restart": null,
+      "peakKiB": 209788,
+      "workMs": 31.649417000000028,
+      "endToEndMs": 329.42679099999987,
+      "cpuUs": 48150
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-2",
+      "first": {
+        "phase": "first",
+        "ms": 44.29125,
+        "cpuUs": 34724,
+        "peakKiB": 70000,
+        "writes": 1,
+        "elapsed": 93.02662500000042
+      },
+      "restart": null,
+      "peakKiB": 70000,
+      "workMs": 44.29125,
+      "endToEndMs": 93.02662500000042,
+      "cpuUs": 34724
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 30.714,
+        "cpuUs": 34803,
+        "peakKiB": 180428,
+        "writes": 1,
+        "elapsed": 259.2981259999997
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.7986250000000155,
+        "cpuUs": 8297,
+        "peakKiB": 178216,
+        "writes": 0,
+        "elapsed": 214.64620800000012
+      },
+      "peakKiB": 180428,
+      "workMs": 35.512625000000014,
+      "endToEndMs": 473.9443339999998,
+      "cpuUs": 43100
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 43.821125,
+        "cpuUs": 35039,
+        "peakKiB": 70196,
+        "writes": 1,
+        "elapsed": 96.1766660000012
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 9.28374999999999,
+        "cpuUs": 7224,
+        "peakKiB": 67400,
+        "writes": 0,
+        "elapsed": 74.91512499999953
+      },
+      "peakKiB": 70196,
+      "workMs": 53.10487499999999,
+      "endToEndMs": 171.09179100000074,
+      "cpuUs": 42263
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 38.191709,
+        "cpuUs": 55547,
+        "peakKiB": 208468,
+        "writes": 1,
+        "elapsed": 413.76395799999955
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 13.372541000000012,
+        "cpuUs": 35782,
+        "peakKiB": 209508,
+        "writes": 0,
+        "elapsed": 352.05904199999895
+      },
+      "peakKiB": 209508,
+      "workMs": 51.564250000000015,
+      "endToEndMs": 765.8229999999985,
+      "cpuUs": 91329
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-3",
+      "first": {
+        "phase": "first",
+        "ms": 34.94120800000002,
+        "cpuUs": 50475,
+        "peakKiB": 209812,
+        "writes": 1,
+        "elapsed": 357.93170800000007
+      },
+      "restart": null,
+      "peakKiB": 209812,
+      "workMs": 34.94120800000002,
+      "endToEndMs": 357.93170800000007,
+      "cpuUs": 50475
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-3",
+      "first": {
+        "phase": "first",
+        "ms": 37.61454199999999,
+        "cpuUs": 30555,
+        "peakKiB": 70208,
+        "writes": 1,
+        "elapsed": 90.67766699999993
+      },
+      "restart": null,
+      "peakKiB": 70208,
+      "workMs": 37.61454199999999,
+      "endToEndMs": 90.67766699999993,
+      "cpuUs": 30555
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-3",
+      "first": {
+        "phase": "first",
+        "ms": 30.520207999999997,
+        "cpuUs": 29629,
+        "peakKiB": 180632,
+        "writes": 1,
+        "elapsed": 228.65587500000038
+      },
+      "restart": null,
+      "peakKiB": 180632,
+      "workMs": 30.520207999999997,
+      "endToEndMs": 228.65587500000038,
+      "cpuUs": 29629
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 30.208624999999984,
+        "cpuUs": 49809,
+        "peakKiB": 208336,
+        "writes": 0,
+        "elapsed": 360.09725100000105
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 23.223292000000015,
+        "cpuUs": 43268,
+        "peakKiB": 210228,
+        "writes": 1,
+        "elapsed": 342.57737500000076
+      },
+      "peakKiB": 210228,
+      "workMs": 53.431917,
+      "endToEndMs": 702.6746260000018,
+      "cpuUs": 93077
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 21.685834,
+        "cpuUs": 25533,
+        "peakKiB": 180072,
+        "writes": 0,
+        "elapsed": 226.37704200000007
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.76804200000001,
+        "cpuUs": 22753,
+        "peakKiB": 180116,
+        "writes": 1,
+        "elapsed": 200.03137500000048
+      },
+      "peakKiB": 180116,
+      "workMs": 40.45387600000001,
+      "endToEndMs": 426.40841700000055,
+      "cpuUs": 48286
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-3",
+      "first": {
+        "phase": "first",
+        "ms": 26.064833999999998,
+        "cpuUs": 20751,
+        "peakKiB": 69620,
+        "writes": 0,
+        "elapsed": 82.66762500000004
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 19.545375,
+        "cpuUs": 15651,
+        "peakKiB": 69572,
+        "writes": 1,
+        "elapsed": 66.54058400000031
+      },
+      "peakKiB": 69620,
+      "workMs": 45.610209,
+      "endToEndMs": 149.20820900000035,
+      "cpuUs": 36402
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-4",
+      "first": {
+        "phase": "first",
+        "ms": 32.70766699999996,
+        "cpuUs": 52069,
+        "peakKiB": 209300,
+        "writes": 1,
+        "elapsed": 335.22212599999875
+      },
+      "restart": null,
+      "peakKiB": 209300,
+      "workMs": 32.70766699999996,
+      "endToEndMs": 335.22212599999875,
+      "cpuUs": 52069
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-4",
+      "first": {
+        "phase": "first",
+        "ms": 29.48191699999998,
+        "cpuUs": 33150,
+        "peakKiB": 181012,
+        "writes": 1,
+        "elapsed": 225.66908300000068
+      },
+      "restart": null,
+      "peakKiB": 181012,
+      "workMs": 29.48191699999998,
+      "endToEndMs": 225.66908300000068,
+      "cpuUs": 33150
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-4",
+      "first": {
+        "phase": "first",
+        "ms": 34.585,
+        "cpuUs": 28003,
+        "peakKiB": 70240,
+        "writes": 1,
+        "elapsed": 81.24270799999977
+      },
+      "restart": null,
+      "peakKiB": 70240,
+      "workMs": 34.585,
+      "endToEndMs": 81.24270799999977,
+      "cpuUs": 28003
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 20.830917,
+        "cpuUs": 24546,
+        "peakKiB": 179868,
+        "writes": 0,
+        "elapsed": 202.7312499999989
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.986874999999998,
+        "cpuUs": 22032,
+        "peakKiB": 180572,
+        "writes": 1,
+        "elapsed": 196.67812599999888
+      },
+      "peakKiB": 180572,
+      "workMs": 38.817792,
+      "endToEndMs": 399.4093759999978,
+      "cpuUs": 46578
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 22.706375,
+        "cpuUs": 18205,
+        "peakKiB": 69832,
+        "writes": 0,
+        "elapsed": 69.16120800000135
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.727666999999997,
+        "cpuUs": 13484,
+        "peakKiB": 68936,
+        "writes": 1,
+        "elapsed": 61.71870899999885
+      },
+      "peakKiB": 69832,
+      "workMs": 39.434042,
+      "endToEndMs": 130.8799170000002,
+      "cpuUs": 31689
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 25.742250000000013,
+        "cpuUs": 44099,
+        "peakKiB": 209584,
+        "writes": 0,
+        "elapsed": 321.51220900000044
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.92999999999995,
+        "cpuUs": 40408,
+        "peakKiB": 210136,
+        "writes": 1,
+        "elapsed": 322.14850000000115
+      },
+      "peakKiB": 210136,
+      "workMs": 50.67224999999996,
+      "endToEndMs": 643.6607090000016,
+      "cpuUs": 84507
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 30.907833000000004,
+        "cpuUs": 25177,
+        "peakKiB": 70584,
+        "writes": 1,
+        "elapsed": 78.92608300000029
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.463332999999999,
+        "cpuUs": 5326,
+        "peakKiB": 67424,
+        "writes": 0,
+        "elapsed": 51.12054199999875
+      },
+      "peakKiB": 70584,
+      "workMs": 37.371166,
+      "endToEndMs": 130.04662499999904,
+      "cpuUs": 30503
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 30.56654199999997,
+        "cpuUs": 46623,
+        "peakKiB": 210108,
+        "writes": 1,
+        "elapsed": 327.5218329999989
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.011292000000026,
+        "cpuUs": 35600,
+        "peakKiB": 209684,
+        "writes": 0,
+        "elapsed": 314.3518759999988
+      },
+      "peakKiB": 210108,
+      "workMs": 41.577833999999996,
+      "endToEndMs": 641.8737089999977,
+      "cpuUs": 82223
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-4",
+      "first": {
+        "phase": "first",
+        "ms": 24.126790999999997,
+        "cpuUs": 29344,
+        "peakKiB": 181100,
+        "writes": 1,
+        "elapsed": 200.9385000000002
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.325458999999995,
+        "cpuUs": 7599,
+        "peakKiB": 178244,
+        "writes": 0,
+        "elapsed": 183.80845899999986
+      },
+      "peakKiB": 181100,
+      "workMs": 28.452249999999992,
+      "endToEndMs": 384.74695900000006,
+      "cpuUs": 36943
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 22.680208,
+        "cpuUs": 18265,
+        "peakKiB": 69472,
+        "writes": 0,
+        "elapsed": 67.3872080000001
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.385875000000006,
+        "cpuUs": 14926,
+        "peakKiB": 69432,
+        "writes": 1,
+        "elapsed": 62.781417000001966
+      },
+      "peakKiB": 69472,
+      "workMs": 41.066083000000006,
+      "endToEndMs": 130.16862500000207,
+      "cpuUs": 33191
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 24.392791999999986,
+        "cpuUs": 41538,
+        "peakKiB": 209060,
+        "writes": 0,
+        "elapsed": 319.6512500000026
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 25.13175000000001,
+        "cpuUs": 42415,
+        "peakKiB": 209592,
+        "writes": 1,
+        "elapsed": 319.3405829999974
+      },
+      "peakKiB": 209592,
+      "workMs": 49.524542,
+      "endToEndMs": 638.991833,
+      "cpuUs": 83953
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 21.17387500000001,
+        "cpuUs": 25170,
+        "peakKiB": 180984,
+        "writes": 0,
+        "elapsed": 201.21937600000092
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.086000000000013,
+        "cpuUs": 22842,
+        "peakKiB": 180524,
+        "writes": 1,
+        "elapsed": 199.65779199999815
+      },
+      "peakKiB": 180984,
+      "workMs": 39.25987500000002,
+      "endToEndMs": 400.8771679999991,
+      "cpuUs": 48012
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 26.251457999999992,
+        "cpuUs": 22115,
+        "peakKiB": 70084,
+        "writes": 1,
+        "elapsed": 71.8440840000003
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 7.310249999999996,
+        "cpuUs": 5937,
+        "peakKiB": 67688,
+        "writes": 0,
+        "elapsed": 54.05529099999694
+      },
+      "peakKiB": 70084,
+      "workMs": 33.56170799999999,
+      "endToEndMs": 125.89937499999724,
+      "cpuUs": 28052
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 25.120417000000003,
+        "cpuUs": 25436,
+        "peakKiB": 180900,
+        "writes": 1,
+        "elapsed": 216.1694580000003
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.766791999999981,
+        "cpuUs": 8073,
+        "peakKiB": 178880,
+        "writes": 0,
+        "elapsed": 183.43274999999994
+      },
+      "peakKiB": 180900,
+      "workMs": 29.887208999999984,
+      "endToEndMs": 399.60220800000025,
+      "cpuUs": 33509
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-5",
+      "first": {
+        "phase": "first",
+        "ms": 32.44508300000001,
+        "cpuUs": 50240,
+        "peakKiB": 209524,
+        "writes": 1,
+        "elapsed": 337.60612500000207
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 25.448666000000003,
+        "cpuUs": 65198,
+        "peakKiB": 208984,
+        "writes": 0,
+        "elapsed": 369.93745800000033
+      },
+      "peakKiB": 209524,
+      "workMs": 57.893749000000014,
+      "endToEndMs": 707.5435830000024,
+      "cpuUs": 115438
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-5",
+      "first": {
+        "phase": "first",
+        "ms": 27.84283400000004,
+        "cpuUs": 31599,
+        "peakKiB": 181084,
+        "writes": 1,
+        "elapsed": 291.6875
+      },
+      "restart": null,
+      "peakKiB": 181084,
+      "workMs": 27.84283400000004,
+      "endToEndMs": 291.6875,
+      "cpuUs": 31599
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-5",
+      "first": {
+        "phase": "first",
+        "ms": 86.181583,
+        "cpuUs": 58873,
+        "peakKiB": 70004,
+        "writes": 1,
+        "elapsed": 138.12958400000207
+      },
+      "restart": null,
+      "peakKiB": 70004,
+      "workMs": 86.181583,
+      "endToEndMs": 138.12958400000207,
+      "cpuUs": 58873
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-5",
+      "first": {
+        "phase": "first",
+        "ms": 31.871250000000032,
+        "cpuUs": 50672,
+        "peakKiB": 209716,
+        "writes": 1,
+        "elapsed": 399.3980840000004
+      },
+      "restart": null,
+      "peakKiB": 209716,
+      "workMs": 31.871250000000032,
+      "endToEndMs": 399.3980840000004,
+      "cpuUs": 50672
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 24.355209000000002,
+        "cpuUs": 28629,
+        "peakKiB": 180564,
+        "writes": 1,
+        "elapsed": 201.68433399999776
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.676041999999995,
+        "cpuUs": 7994,
+        "peakKiB": 177892,
+        "writes": 0,
+        "elapsed": 183.74191599999904
+      },
+      "peakKiB": 180564,
+      "workMs": 29.031250999999997,
+      "endToEndMs": 385.4262499999968,
+      "cpuUs": 36623
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 32.607583999999974,
+        "cpuUs": 49995,
+        "peakKiB": 209716,
+        "writes": 1,
+        "elapsed": 335.7623749999984
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.862750000000005,
+        "cpuUs": 32802,
+        "peakKiB": 209568,
+        "writes": 0,
+        "elapsed": 318.12787500000195
+      },
+      "peakKiB": 209716,
+      "workMs": 44.47033399999998,
+      "endToEndMs": 653.8902500000004,
+      "cpuUs": 82797
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 31.631001000000005,
+        "cpuUs": 26162,
+        "peakKiB": 69812,
+        "writes": 1,
+        "elapsed": 78.38466700000208
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.930917000000001,
+        "cpuUs": 5723,
+        "peakKiB": 67656,
+        "writes": 0,
+        "elapsed": 54.03454200000124
+      },
+      "peakKiB": 69812,
+      "workMs": 38.561918000000006,
+      "endToEndMs": 132.41920900000332,
+      "cpuUs": 31885
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-6",
+      "first": {
+        "phase": "first",
+        "ms": 32.55050000000001,
+        "cpuUs": 26393,
+        "peakKiB": 70124,
+        "writes": 1,
+        "elapsed": 79.23249999999825
+      },
+      "restart": null,
+      "peakKiB": 70124,
+      "workMs": 32.55050000000001,
+      "endToEndMs": 79.23249999999825,
+      "cpuUs": 26393
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-6",
+      "first": {
+        "phase": "first",
+        "ms": 31.771041999999966,
+        "cpuUs": 49820,
+        "peakKiB": 209460,
+        "writes": 1,
+        "elapsed": 326.0517910000017
+      },
+      "restart": null,
+      "peakKiB": 209460,
+      "workMs": 31.771041999999966,
+      "endToEndMs": 326.0517910000017,
+      "cpuUs": 49820
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-6",
+      "first": {
+        "phase": "first",
+        "ms": 25.15937500000001,
+        "cpuUs": 28907,
+        "peakKiB": 180060,
+        "writes": 1,
+        "elapsed": 199.91729100000157
+      },
+      "restart": null,
+      "peakKiB": 180060,
+      "workMs": 25.15937500000001,
+      "endToEndMs": 199.91729100000157,
+      "cpuUs": 28907
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 21.992834000000002,
+        "cpuUs": 17679,
+        "peakKiB": 70088,
+        "writes": 0,
+        "elapsed": 67.70133400000122
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.384999999999998,
+        "cpuUs": 14004,
+        "peakKiB": 69304,
+        "writes": 1,
+        "elapsed": 62.961874999997235
+      },
+      "peakKiB": 70088,
+      "workMs": 39.377834,
+      "endToEndMs": 130.66320899999846,
+      "cpuUs": 31683
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 19.777333,
+        "cpuUs": 23996,
+        "peakKiB": 180464,
+        "writes": 0,
+        "elapsed": 198.1714580000007
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.72429200000002,
+        "cpuUs": 21835,
+        "peakKiB": 180644,
+        "writes": 1,
+        "elapsed": 194.71620900000198
+      },
+      "peakKiB": 180644,
+      "workMs": 37.50162500000002,
+      "endToEndMs": 392.8876670000027,
+      "cpuUs": 45831
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-6",
+      "first": {
+        "phase": "first",
+        "ms": 24.25970799999999,
+        "cpuUs": 41784,
+        "peakKiB": 208604,
+        "writes": 0,
+        "elapsed": 318.4741670000003
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.656000000000006,
+        "cpuUs": 42531,
+        "peakKiB": 209888,
+        "writes": 1,
+        "elapsed": 321.66200000000026
+      },
+      "peakKiB": 209888,
+      "workMs": 48.915707999999995,
+      "endToEndMs": 640.1361670000006,
+      "cpuUs": 84315
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-7",
+      "first": {
+        "phase": "first",
+        "ms": 32.586042000000006,
+        "cpuUs": 26265,
+        "peakKiB": 70008,
+        "writes": 1,
+        "elapsed": 79.56608399999823
+      },
+      "restart": null,
+      "peakKiB": 70008,
+      "workMs": 32.586042000000006,
+      "endToEndMs": 79.56608399999823,
+      "cpuUs": 26265
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-7",
+      "first": {
+        "phase": "first",
+        "ms": 25.300207999999998,
+        "cpuUs": 29383,
+        "peakKiB": 180516,
+        "writes": 1,
+        "elapsed": 213.13687600000048
+      },
+      "restart": null,
+      "peakKiB": 180516,
+      "workMs": 25.300207999999998,
+      "endToEndMs": 213.13687600000048,
+      "cpuUs": 29383
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-7",
+      "first": {
+        "phase": "first",
+        "ms": 32.157375,
+        "cpuUs": 50953,
+        "peakKiB": 210476,
+        "writes": 1,
+        "elapsed": 326.895542000002
+      },
+      "restart": null,
+      "peakKiB": 210476,
+      "workMs": 32.157375,
+      "endToEndMs": 326.895542000002,
+      "cpuUs": 50953
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 20.202208000000013,
+        "cpuUs": 23700,
+        "peakKiB": 180252,
+        "writes": 0,
+        "elapsed": 196.51045800000065
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.75079200000002,
+        "cpuUs": 21722,
+        "peakKiB": 180016,
+        "writes": 1,
+        "elapsed": 197.24804199999926
+      },
+      "peakKiB": 180252,
+      "workMs": 37.95300000000003,
+      "endToEndMs": 393.7584999999999,
+      "cpuUs": 45422
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 25.904041000000007,
+        "cpuUs": 45049,
+        "peakKiB": 210156,
+        "writes": 0,
+        "elapsed": 345.74104200000147
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 23.076291999999967,
+        "cpuUs": 42948,
+        "peakKiB": 211840,
+        "writes": 1,
+        "elapsed": 315.898624999998
+      },
+      "peakKiB": 211840,
+      "workMs": 48.98033299999997,
+      "endToEndMs": 661.6396669999995,
+      "cpuUs": 87997
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 24.971708,
+        "cpuUs": 19205,
+        "peakKiB": 70212,
+        "writes": 0,
+        "elapsed": 74.55070799999885
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.350833,
+        "cpuUs": 14842,
+        "peakKiB": 69108,
+        "writes": 1,
+        "elapsed": 62.29729099999895
+      },
+      "peakKiB": 70212,
+      "workMs": 43.322541,
+      "endToEndMs": 136.8479989999978,
+      "cpuUs": 34047
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 29.920667000000037,
+        "cpuUs": 48483,
+        "peakKiB": 209692,
+        "writes": 1,
+        "elapsed": 322.6547499999979
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.366708000000017,
+        "cpuUs": 34469,
+        "peakKiB": 209484,
+        "writes": 0,
+        "elapsed": 301.5697079999991
+      },
+      "peakKiB": 209692,
+      "workMs": 40.287375000000054,
+      "endToEndMs": 624.224457999997,
+      "cpuUs": 82952
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 29.415041000000002,
+        "cpuUs": 24009,
+        "peakKiB": 70216,
+        "writes": 1,
+        "elapsed": 73.90683300000092
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.692249999999994,
+        "cpuUs": 5270,
+        "peakKiB": 67236,
+        "writes": 0,
+        "elapsed": 51.64587499999834
+      },
+      "peakKiB": 70216,
+      "workMs": 36.107291,
+      "endToEndMs": 125.55270799999926,
+      "cpuUs": 29279
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-7",
+      "first": {
+        "phase": "first",
+        "ms": 28.43508299999999,
+        "cpuUs": 33047,
+        "peakKiB": 180928,
+        "writes": 1,
+        "elapsed": 216.00058299999728
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.2603750000000105,
+        "cpuUs": 7548,
+        "peakKiB": 178404,
+        "writes": 0,
+        "elapsed": 184.80833300000086
+      },
+      "peakKiB": 180928,
+      "workMs": 32.695458,
+      "endToEndMs": 400.80891599999813,
+      "cpuUs": 40595
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 25.785624999999982,
+        "cpuUs": 46091,
+        "peakKiB": 209656,
+        "writes": 0,
+        "elapsed": 318.88558399999965
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 23.75545900000003,
+        "cpuUs": 38891,
+        "peakKiB": 209188,
+        "writes": 1,
+        "elapsed": 315.6799580000006
+      },
+      "peakKiB": 209656,
+      "workMs": 49.54108400000001,
+      "endToEndMs": 634.5655420000003,
+      "cpuUs": 84982
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 23.651375,
+        "cpuUs": 18637,
+        "peakKiB": 69296,
+        "writes": 0,
+        "elapsed": 68.64558299999771
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.41375,
+        "cpuUs": 13184,
+        "peakKiB": 69140,
+        "writes": 1,
+        "elapsed": 60.923375000002125
+      },
+      "peakKiB": 69296,
+      "workMs": 40.065125,
+      "endToEndMs": 129.56895799999984,
+      "cpuUs": 31821
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 21.757458000000014,
+        "cpuUs": 25528,
+        "peakKiB": 180956,
+        "writes": 0,
+        "elapsed": 195.21904200000063
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 20.045874999999995,
+        "cpuUs": 20179,
+        "peakKiB": 181028,
+        "writes": 1,
+        "elapsed": 204.3756659999999
+      },
+      "peakKiB": 181028,
+      "workMs": 41.80333300000001,
+      "endToEndMs": 399.59470800000054,
+      "cpuUs": 45707
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 30.36250000000001,
+        "cpuUs": 47397,
+        "peakKiB": 209932,
+        "writes": 1,
+        "elapsed": 370.8500009999989
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.77054099999998,
+        "cpuUs": 31245,
+        "peakKiB": 208800,
+        "writes": 0,
+        "elapsed": 314.27295799999774
+      },
+      "peakKiB": 209932,
+      "workMs": 42.13304099999999,
+      "endToEndMs": 685.1229589999966,
+      "cpuUs": 78642
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 25.782415999999984,
+        "cpuUs": 30933,
+        "peakKiB": 180360,
+        "writes": 1,
+        "elapsed": 206.99662499999977
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.562749999999994,
+        "cpuUs": 7830,
+        "peakKiB": 178524,
+        "writes": 0,
+        "elapsed": 188.92466699999932
+      },
+      "peakKiB": 180360,
+      "workMs": 30.345165999999978,
+      "endToEndMs": 395.9212919999991,
+      "cpuUs": 38763
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-8",
+      "first": {
+        "phase": "first",
+        "ms": 31.029542,
+        "cpuUs": 24521,
+        "peakKiB": 69708,
+        "writes": 1,
+        "elapsed": 77.36770800000158
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.415750000000003,
+        "cpuUs": 5122,
+        "peakKiB": 67276,
+        "writes": 0,
+        "elapsed": 51.15558399999645
+      },
+      "peakKiB": 69708,
+      "workMs": 37.445292,
+      "endToEndMs": 128.52329199999804,
+      "cpuUs": 29643
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-8",
+      "first": {
+        "phase": "first",
+        "ms": 23.98675,
+        "cpuUs": 28193,
+        "peakKiB": 180456,
+        "writes": 1,
+        "elapsed": 198.74587500000052
+      },
+      "restart": null,
+      "peakKiB": 180456,
+      "workMs": 23.98675,
+      "endToEndMs": 198.74587500000052,
+      "cpuUs": 28193
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-8",
+      "first": {
+        "phase": "first",
+        "ms": 31.435791999999992,
+        "cpuUs": 54859,
+        "peakKiB": 210008,
+        "writes": 1,
+        "elapsed": 330.4727920000005
+      },
+      "restart": null,
+      "peakKiB": 210008,
+      "workMs": 31.435791999999992,
+      "endToEndMs": 330.4727920000005,
+      "cpuUs": 54859
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-8",
+      "first": {
+        "phase": "first",
+        "ms": 31.872667000000007,
+        "cpuUs": 25260,
+        "peakKiB": 70684,
+        "writes": 1,
+        "elapsed": 77.92712499999834
+      },
+      "restart": null,
+      "peakKiB": 70684,
+      "workMs": 31.872667000000007,
+      "endToEndMs": 77.92712499999834,
+      "cpuUs": 25260
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 23.82879200000002,
+        "cpuUs": 28024,
+        "peakKiB": 181848,
+        "writes": 1,
+        "elapsed": 200.90554200000042
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.968249999999983,
+        "cpuUs": 8560,
+        "peakKiB": 178328,
+        "writes": 0,
+        "elapsed": 183.61395900000207
+      },
+      "peakKiB": 181848,
+      "workMs": 28.797042000000005,
+      "endToEndMs": 384.5195010000025,
+      "cpuUs": 36584
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 41.857707999999995,
+        "cpuUs": 32670,
+        "peakKiB": 70168,
+        "writes": 1,
+        "elapsed": 91.6306250000016
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 9.185790999999995,
+        "cpuUs": 7337,
+        "peakKiB": 67656,
+        "writes": 0,
+        "elapsed": 60.061499999999796
+      },
+      "peakKiB": 70168,
+      "workMs": 51.04349899999999,
+      "endToEndMs": 151.6921250000014,
+      "cpuUs": 40007
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 43.85254100000003,
+        "cpuUs": 61020,
+        "peakKiB": 209204,
+        "writes": 1,
+        "elapsed": 385.3099999999977
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.74679100000003,
+        "cpuUs": 30859,
+        "peakKiB": 210592,
+        "writes": 0,
+        "elapsed": 319.86033300000054
+      },
+      "peakKiB": 210592,
+      "workMs": 55.59933200000006,
+      "endToEndMs": 705.1703329999982,
+      "cpuUs": 91879
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-9",
+      "first": {
+        "phase": "first",
+        "ms": 34.52479199999999,
+        "cpuUs": 51339,
+        "peakKiB": 209320,
+        "writes": 1,
+        "elapsed": 344.4815009999984
+      },
+      "restart": null,
+      "peakKiB": 209320,
+      "workMs": 34.52479199999999,
+      "endToEndMs": 344.4815009999984,
+      "cpuUs": 51339
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-9",
+      "first": {
+        "phase": "first",
+        "ms": 34.619749999999996,
+        "cpuUs": 27714,
+        "peakKiB": 70344,
+        "writes": 1,
+        "elapsed": 84.10229100000288
+      },
+      "restart": null,
+      "peakKiB": 70344,
+      "workMs": 34.619749999999996,
+      "endToEndMs": 84.10229100000288,
+      "cpuUs": 27714
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-9",
+      "first": {
+        "phase": "first",
+        "ms": 26.559042000000005,
+        "cpuUs": 30850,
+        "peakKiB": 181000,
+        "writes": 1,
+        "elapsed": 203.36441700000069
+      },
+      "restart": null,
+      "peakKiB": 181000,
+      "workMs": 26.559042000000005,
+      "endToEndMs": 203.36441700000069,
+      "cpuUs": 30850
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 28.73637500000001,
+        "cpuUs": 47578,
+        "peakKiB": 209392,
+        "writes": 0,
+        "elapsed": 338.09862599999906
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 26.470208999999954,
+        "cpuUs": 45246,
+        "peakKiB": 210220,
+        "writes": 1,
+        "elapsed": 351.4784580000014
+      },
+      "peakKiB": 210220,
+      "workMs": 55.206583999999964,
+      "endToEndMs": 689.5770840000005,
+      "cpuUs": 92824
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 22.343707999999992,
+        "cpuUs": 26551,
+        "peakKiB": 180192,
+        "writes": 0,
+        "elapsed": 211.09458400000221
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 19.160166000000004,
+        "cpuUs": 23406,
+        "peakKiB": 180920,
+        "writes": 1,
+        "elapsed": 204.36525000000256
+      },
+      "peakKiB": 180920,
+      "workMs": 41.503873999999996,
+      "endToEndMs": 415.4598340000048,
+      "cpuUs": 49957
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-9",
+      "first": {
+        "phase": "first",
+        "ms": 23.895875000000004,
+        "cpuUs": 18805,
+        "peakKiB": 69496,
+        "writes": 0,
+        "elapsed": 71.22512500000084
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.197417,
+        "cpuUs": 14147,
+        "peakKiB": 69000,
+        "writes": 1,
+        "elapsed": 63.994707999998354
+      },
+      "peakKiB": 69496,
+      "workMs": 41.093292000000005,
+      "endToEndMs": 135.2198329999992,
+      "cpuUs": 32952
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-10",
+      "first": {
+        "phase": "first",
+        "ms": 58.87912499999999,
+        "cpuUs": 74792,
+        "peakKiB": 209668,
+        "writes": 1,
+        "elapsed": 435.2691670000022
+      },
+      "restart": null,
+      "peakKiB": 209668,
+      "workMs": 58.87912499999999,
+      "endToEndMs": 435.2691670000022,
+      "cpuUs": 74792
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-10",
+      "first": {
+        "phase": "first",
+        "ms": 29.137250000000023,
+        "cpuUs": 33254,
+        "peakKiB": 181376,
+        "writes": 1,
+        "elapsed": 248.66687500000262
+      },
+      "restart": null,
+      "peakKiB": 181376,
+      "workMs": 29.137250000000023,
+      "endToEndMs": 248.66687500000262,
+      "cpuUs": 33254
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-10",
+      "first": {
+        "phase": "first",
+        "ms": 38.299333000000004,
+        "cpuUs": 30266,
+        "peakKiB": 70184,
+        "writes": 1,
+        "elapsed": 92.18341700000019
+      },
+      "restart": null,
+      "peakKiB": 70184,
+      "workMs": 38.299333000000004,
+      "endToEndMs": 92.18341700000019,
+      "cpuUs": 30266
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 29.732207999999986,
+        "cpuUs": 32200,
+        "peakKiB": 180692,
+        "writes": 0,
+        "elapsed": 222.51600099999632
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.907999999999987,
+        "cpuUs": 23314,
+        "peakKiB": 181008,
+        "writes": 1,
+        "elapsed": 211.23783399999957
+      },
+      "peakKiB": 181008,
+      "workMs": 48.64020799999997,
+      "endToEndMs": 433.7538349999959,
+      "cpuUs": 55514
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 24.185875000000003,
+        "cpuUs": 19165,
+        "peakKiB": 69672,
+        "writes": 0,
+        "elapsed": 73.40708399999858
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 19.765417,
+        "cpuUs": 16226,
+        "peakKiB": 69312,
+        "writes": 1,
+        "elapsed": 70.40524999999616
+      },
+      "peakKiB": 69672,
+      "workMs": 43.951292,
+      "endToEndMs": 143.81233399999473,
+      "cpuUs": 35391
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 37.407375,
+        "cpuUs": 62834,
+        "peakKiB": 210224,
+        "writes": 0,
+        "elapsed": 363.0511670000051
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 26.911,
+        "cpuUs": 44894,
+        "peakKiB": 210448,
+        "writes": 1,
+        "elapsed": 348.013374999995
+      },
+      "peakKiB": 210448,
+      "workMs": 64.318375,
+      "endToEndMs": 711.0645420000001,
+      "cpuUs": 107728
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 33.035917000000005,
+        "cpuUs": 26899,
+        "peakKiB": 69956,
+        "writes": 1,
+        "elapsed": 80.54991600000358
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 8.556624999999997,
+        "cpuUs": 6846,
+        "peakKiB": 67264,
+        "writes": 0,
+        "elapsed": 62.918166999996174
+      },
+      "peakKiB": 69956,
+      "workMs": 41.592542,
+      "endToEndMs": 143.46808299999975,
+      "cpuUs": 33745
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 31.37262499999997,
+        "cpuUs": 54205,
+        "peakKiB": 209600,
+        "writes": 1,
+        "elapsed": 338.36066700000083
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 12.011124999999993,
+        "cpuUs": 32948,
+        "peakKiB": 209108,
+        "writes": 0,
+        "elapsed": 322.08845799999835
+      },
+      "peakKiB": 209600,
+      "workMs": 43.383749999999964,
+      "endToEndMs": 660.4491249999992,
+      "cpuUs": 87153
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-10",
+      "first": {
+        "phase": "first",
+        "ms": 28.515957999999983,
+        "cpuUs": 28875,
+        "peakKiB": 179900,
+        "writes": 1,
+        "elapsed": 224.37216600000102
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 5.633375000000001,
+        "cpuUs": 4643,
+        "peakKiB": 178620,
+        "writes": 0,
+        "elapsed": 221.77329100000497
+      },
+      "peakKiB": 179900,
+      "workMs": 34.149332999999984,
+      "endToEndMs": 446.145457000006,
+      "cpuUs": 33518
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 29.153500000000008,
+        "cpuUs": 22796,
+        "peakKiB": 69656,
+        "writes": 0,
+        "elapsed": 79.54899999999907
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.692833,
+        "cpuUs": 15210,
+        "peakKiB": 68540,
+        "writes": 1,
+        "elapsed": 65.68050000000221
+      },
+      "peakKiB": 69656,
+      "workMs": 47.84633300000001,
+      "endToEndMs": 145.22950000000128,
+      "cpuUs": 38006
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 28.814624999999978,
+        "cpuUs": 48679,
+        "peakKiB": 209188,
+        "writes": 0,
+        "elapsed": 336.6101669999989
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 28.359249999999975,
+        "cpuUs": 43900,
+        "peakKiB": 209692,
+        "writes": 1,
+        "elapsed": 347.22766599999886
+      },
+      "peakKiB": 209692,
+      "workMs": 57.17387499999995,
+      "endToEndMs": 683.8378329999978,
+      "cpuUs": 92579
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 20.191874999999982,
+        "cpuUs": 23631,
+        "peakKiB": 181280,
+        "writes": 0,
+        "elapsed": 203.9228329999969
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.91716600000001,
+        "cpuUs": 23115,
+        "peakKiB": 180708,
+        "writes": 1,
+        "elapsed": 201.82679199999984
+      },
+      "peakKiB": 181280,
+      "workMs": 39.10904099999999,
+      "endToEndMs": 405.74962499999674,
+      "cpuUs": 46746
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 37.217167,
+        "cpuUs": 29631,
+        "peakKiB": 69788,
+        "writes": 1,
+        "elapsed": 87.0055829999983
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 7.720583000000005,
+        "cpuUs": 6308,
+        "peakKiB": 67460,
+        "writes": 0,
+        "elapsed": 56.80824999999459
+      },
+      "peakKiB": 69788,
+      "workMs": 44.93775000000001,
+      "endToEndMs": 143.81383299999288,
+      "cpuUs": 35939
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 28.12662499999999,
+        "cpuUs": 32518,
+        "peakKiB": 180724,
+        "writes": 1,
+        "elapsed": 213.50941699999385
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.772999999999996,
+        "cpuUs": 8154,
+        "peakKiB": 178604,
+        "writes": 0,
+        "elapsed": 190.8447079999969
+      },
+      "peakKiB": 180724,
+      "workMs": 32.899624999999986,
+      "endToEndMs": 404.35412499999074,
+      "cpuUs": 40672
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-11",
+      "first": {
+        "phase": "first",
+        "ms": 32.13050000000004,
+        "cpuUs": 47983,
+        "peakKiB": 209644,
+        "writes": 1,
+        "elapsed": 382.30366700000013
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.757083000000023,
+        "cpuUs": 31824,
+        "peakKiB": 209108,
+        "writes": 0,
+        "elapsed": 325.4510420000006
+      },
+      "peakKiB": 209644,
+      "workMs": 43.88758300000006,
+      "endToEndMs": 707.7547090000007,
+      "cpuUs": 79807
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-11",
+      "first": {
+        "phase": "first",
+        "ms": 26.205667000000005,
+        "cpuUs": 30598,
+        "peakKiB": 180220,
+        "writes": 1,
+        "elapsed": 214.0380839999998
+      },
+      "restart": null,
+      "peakKiB": 180220,
+      "workMs": 26.205667000000005,
+      "endToEndMs": 214.0380839999998,
+      "cpuUs": 30598
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-11",
+      "first": {
+        "phase": "first",
+        "ms": 33.961209000000004,
+        "cpuUs": 26917,
+        "peakKiB": 70144,
+        "writes": 1,
+        "elapsed": 82.13354200000322
+      },
+      "restart": null,
+      "peakKiB": 70144,
+      "workMs": 33.961209000000004,
+      "endToEndMs": 82.13354200000322,
+      "cpuUs": 26917
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-11",
+      "first": {
+        "phase": "first",
+        "ms": 44.724917000000005,
+        "cpuUs": 60607,
+        "peakKiB": 210168,
+        "writes": 1,
+        "elapsed": 356.1362089999966
+      },
+      "restart": null,
+      "peakKiB": 210168,
+      "workMs": 44.724917000000005,
+      "endToEndMs": 356.1362089999966,
+      "cpuUs": 60607
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 28.367874999999998,
+        "cpuUs": 32998,
+        "peakKiB": 180500,
+        "writes": 1,
+        "elapsed": 226.3183330000029
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.5684590000000185,
+        "cpuUs": 8073,
+        "peakKiB": 178532,
+        "writes": 0,
+        "elapsed": 191.62695800000074
+      },
+      "peakKiB": 180500,
+      "workMs": 32.936334000000016,
+      "endToEndMs": 417.94529100000364,
+      "cpuUs": 41071
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 31.660334000000034,
+        "cpuUs": 51932,
+        "peakKiB": 210808,
+        "writes": 1,
+        "elapsed": 344.52579200000037
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.83687500000002,
+        "cpuUs": 33452,
+        "peakKiB": 210080,
+        "writes": 0,
+        "elapsed": 312.88854100000026
+      },
+      "peakKiB": 210808,
+      "workMs": 42.497209000000055,
+      "endToEndMs": 657.4143330000006,
+      "cpuUs": 85384
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 30.281375000000004,
+        "cpuUs": 24358,
+        "peakKiB": 69704,
+        "writes": 1,
+        "elapsed": 77.78166600000259
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.6242909999999995,
+        "cpuUs": 5520,
+        "peakKiB": 67780,
+        "writes": 0,
+        "elapsed": 51.95833300000231
+      },
+      "peakKiB": 69704,
+      "workMs": 36.905666000000004,
+      "endToEndMs": 129.7399990000049,
+      "cpuUs": 29878
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-12",
+      "first": {
+        "phase": "first",
+        "ms": 33.279958,
+        "cpuUs": 26829,
+        "peakKiB": 70068,
+        "writes": 1,
+        "elapsed": 79.48512499999924
+      },
+      "restart": null,
+      "peakKiB": 70068,
+      "workMs": 33.279958,
+      "endToEndMs": 79.48512499999924,
+      "cpuUs": 26829
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-12",
+      "first": {
+        "phase": "first",
+        "ms": 30.46591699999999,
+        "cpuUs": 51005,
+        "peakKiB": 209876,
+        "writes": 1,
+        "elapsed": 334.99499999999534
+      },
+      "restart": null,
+      "peakKiB": 209876,
+      "workMs": 30.46591699999999,
+      "endToEndMs": 334.99499999999534,
+      "cpuUs": 51005
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-12",
+      "first": {
+        "phase": "first",
+        "ms": 29.413167000000016,
+        "cpuUs": 33916,
+        "peakKiB": 180372,
+        "writes": 1,
+        "elapsed": 217.981832999998
+      },
+      "restart": null,
+      "peakKiB": 180372,
+      "workMs": 29.413167000000016,
+      "endToEndMs": 217.981832999998,
+      "cpuUs": 33916
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 22.541041,
+        "cpuUs": 18694,
+        "peakKiB": 69936,
+        "writes": 0,
+        "elapsed": 72.42874999999913
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.24675,
+        "cpuUs": 13443,
+        "peakKiB": 68648,
+        "writes": 1,
+        "elapsed": 64.90233299999818
+      },
+      "peakKiB": 69936,
+      "workMs": 38.787791,
+      "endToEndMs": 137.3310829999973,
+      "cpuUs": 32137
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 20.903250000000014,
+        "cpuUs": 24611,
+        "peakKiB": 180532,
+        "writes": 0,
+        "elapsed": 206.5804999999964
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 19.564250000000015,
+        "cpuUs": 23722,
+        "peakKiB": 179736,
+        "writes": 1,
+        "elapsed": 209.16145900000265
+      },
+      "peakKiB": 180532,
+      "workMs": 40.46750000000003,
+      "endToEndMs": 415.74195899999904,
+      "cpuUs": 48333
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-12",
+      "first": {
+        "phase": "first",
+        "ms": 25.690125000000023,
+        "cpuUs": 46472,
+        "peakKiB": 210176,
+        "writes": 0,
+        "elapsed": 325.1423750000031
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 23.375374999999963,
+        "cpuUs": 42910,
+        "peakKiB": 210264,
+        "writes": 1,
+        "elapsed": 319.442959
+      },
+      "peakKiB": 210264,
+      "workMs": 49.065499999999986,
+      "endToEndMs": 644.5853340000031,
+      "cpuUs": 89382
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-13",
+      "first": {
+        "phase": "first",
+        "ms": 32.757999999999996,
+        "cpuUs": 26597,
+        "peakKiB": 70412,
+        "writes": 1,
+        "elapsed": 77.67404200000601
+      },
+      "restart": null,
+      "peakKiB": 70412,
+      "workMs": 32.757999999999996,
+      "endToEndMs": 77.67404200000601,
+      "cpuUs": 26597
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-13",
+      "first": {
+        "phase": "first",
+        "ms": 36.122915999999975,
+        "cpuUs": 40601,
+        "peakKiB": 180224,
+        "writes": 1,
+        "elapsed": 217.37312499999825
+      },
+      "restart": null,
+      "peakKiB": 180224,
+      "workMs": 36.122915999999975,
+      "endToEndMs": 217.37312499999825,
+      "cpuUs": 40601
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-13",
+      "first": {
+        "phase": "first",
+        "ms": 35.045208,
+        "cpuUs": 55280,
+        "peakKiB": 209612,
+        "writes": 1,
+        "elapsed": 346.5769169999985
+      },
+      "restart": null,
+      "peakKiB": 209612,
+      "workMs": 35.045208,
+      "endToEndMs": 346.5769169999985,
+      "cpuUs": 55280
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 20.217624999999998,
+        "cpuUs": 23441,
+        "peakKiB": 181240,
+        "writes": 0,
+        "elapsed": 201.81850000000122
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.853125000000006,
+        "cpuUs": 21965,
+        "peakKiB": 180028,
+        "writes": 1,
+        "elapsed": 198.7149169999975
+      },
+      "peakKiB": 181240,
+      "workMs": 38.070750000000004,
+      "endToEndMs": 400.53341699999874,
+      "cpuUs": 45406
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 27.043083000000024,
+        "cpuUs": 46227,
+        "peakKiB": 209108,
+        "writes": 0,
+        "elapsed": 321.50116700000217
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.694125000000042,
+        "cpuUs": 47202,
+        "peakKiB": 209904,
+        "writes": 1,
+        "elapsed": 324.3197089999958
+      },
+      "peakKiB": 209904,
+      "workMs": 51.73720800000007,
+      "endToEndMs": 645.820875999998,
+      "cpuUs": 93429
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 23.323292000000002,
+        "cpuUs": 18498,
+        "peakKiB": 69736,
+        "writes": 0,
+        "elapsed": 68.50658299999486
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.489708,
+        "cpuUs": 13241,
+        "peakKiB": 69320,
+        "writes": 1,
+        "elapsed": 62.641333999999915
+      },
+      "peakKiB": 69736,
+      "workMs": 39.813,
+      "endToEndMs": 131.14791699999478,
+      "cpuUs": 31739
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 31.023708,
+        "cpuUs": 51802,
+        "peakKiB": 209148,
+        "writes": 1,
+        "elapsed": 326.95058399999834
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.512,
+        "cpuUs": 27914,
+        "peakKiB": 209520,
+        "writes": 0,
+        "elapsed": 308.42091600000276
+      },
+      "peakKiB": 209520,
+      "workMs": 41.535708,
+      "endToEndMs": 635.3715000000011,
+      "cpuUs": 79716
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 32.320584000000004,
+        "cpuUs": 25923,
+        "peakKiB": 69836,
+        "writes": 1,
+        "elapsed": 77.72829199999978
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 7.174958000000004,
+        "cpuUs": 5912,
+        "peakKiB": 67428,
+        "writes": 0,
+        "elapsed": 55.59554200000275
+      },
+      "peakKiB": 69836,
+      "workMs": 39.49554200000001,
+      "endToEndMs": 133.32383400000253,
+      "cpuUs": 31835
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-13",
+      "first": {
+        "phase": "first",
+        "ms": 25.519749999999988,
+        "cpuUs": 29699,
+        "peakKiB": 180676,
+        "writes": 1,
+        "elapsed": 206.78241700000217
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.2644579999999905,
+        "cpuUs": 7562,
+        "peakKiB": 178056,
+        "writes": 0,
+        "elapsed": 180.41654199999903
+      },
+      "peakKiB": 180676,
+      "workMs": 29.78420799999998,
+      "endToEndMs": 387.1989590000012,
+      "cpuUs": 37261
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 26.814583000000027,
+        "cpuUs": 47265,
+        "peakKiB": 209472,
+        "writes": 0,
+        "elapsed": 328.88524999999936
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.34375,
+        "cpuUs": 45462,
+        "peakKiB": 209288,
+        "writes": 1,
+        "elapsed": 322.9910419999942
+      },
+      "peakKiB": 209472,
+      "workMs": 51.15833300000003,
+      "endToEndMs": 651.8762919999936,
+      "cpuUs": 92727
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 21.973250000000007,
+        "cpuUs": 17337,
+        "peakKiB": 69312,
+        "writes": 0,
+        "elapsed": 68.42874999999913
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.205458,
+        "cpuUs": 12967,
+        "peakKiB": 69296,
+        "writes": 1,
+        "elapsed": 60.744250000003376
+      },
+      "peakKiB": 69312,
+      "workMs": 38.17870800000001,
+      "endToEndMs": 129.1730000000025,
+      "cpuUs": 30304
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 18.557083000000006,
+        "cpuUs": 18104,
+        "peakKiB": 180376,
+        "writes": 0,
+        "elapsed": 196.83033299999806
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.67379200000002,
+        "cpuUs": 21373,
+        "peakKiB": 180732,
+        "writes": 1,
+        "elapsed": 192.593958999998
+      },
+      "peakKiB": 180732,
+      "workMs": 36.230875000000026,
+      "endToEndMs": 389.42429199999606,
+      "cpuUs": 39477
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 28.180958000000032,
+        "cpuUs": 37393,
+        "peakKiB": 209408,
+        "writes": 1,
+        "elapsed": 329.92183300000033
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.156333000000018,
+        "cpuUs": 32777,
+        "peakKiB": 208948,
+        "writes": 0,
+        "elapsed": 305.0033340000009
+      },
+      "peakKiB": 209408,
+      "workMs": 39.33729100000005,
+      "endToEndMs": 634.9251670000012,
+      "cpuUs": 70170
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 24.302375000000012,
+        "cpuUs": 28868,
+        "peakKiB": 180248,
+        "writes": 1,
+        "elapsed": 199.64595800000097
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.675750000000022,
+        "cpuUs": 8174,
+        "peakKiB": 178408,
+        "writes": 0,
+        "elapsed": 182.08224999999948
+      },
+      "peakKiB": 180248,
+      "workMs": 28.978125000000034,
+      "endToEndMs": 381.72820800000045,
+      "cpuUs": 37042
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-14",
+      "first": {
+        "phase": "first",
+        "ms": 30.858374999999995,
+        "cpuUs": 25031,
+        "peakKiB": 69816,
+        "writes": 1,
+        "elapsed": 76.23337499999616
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.482666999999999,
+        "cpuUs": 5382,
+        "peakKiB": 67396,
+        "writes": 0,
+        "elapsed": 51.94612500000221
+      },
+      "peakKiB": 69816,
+      "workMs": 37.341041999999995,
+      "endToEndMs": 128.17949999999837,
+      "cpuUs": 30413
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-14",
+      "first": {
+        "phase": "first",
+        "ms": 24.416500000000013,
+        "cpuUs": 28489,
+        "peakKiB": 180504,
+        "writes": 1,
+        "elapsed": 202.91700000000128
+      },
+      "restart": null,
+      "peakKiB": 180504,
+      "workMs": 24.416500000000013,
+      "endToEndMs": 202.91700000000128,
+      "cpuUs": 28489
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-14",
+      "first": {
+        "phase": "first",
+        "ms": 31.743124999999964,
+        "cpuUs": 47369,
+        "peakKiB": 209724,
+        "writes": 1,
+        "elapsed": 325.3230420000036
+      },
+      "restart": null,
+      "peakKiB": 209724,
+      "workMs": 31.743124999999964,
+      "endToEndMs": 325.3230420000036,
+      "cpuUs": 47369
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-14",
+      "first": {
+        "phase": "first",
+        "ms": 34.496666999999995,
+        "cpuUs": 27866,
+        "peakKiB": 70544,
+        "writes": 1,
+        "elapsed": 82.06700000000274
+      },
+      "restart": null,
+      "peakKiB": 70544,
+      "workMs": 34.496666999999995,
+      "endToEndMs": 82.06700000000274,
+      "cpuUs": 27866
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 25.398957999999993,
+        "cpuUs": 29822,
+        "peakKiB": 180376,
+        "writes": 1,
+        "elapsed": 203.7925419999956
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.4511249999999905,
+        "cpuUs": 7726,
+        "peakKiB": 178380,
+        "writes": 0,
+        "elapsed": 177.72699999999895
+      },
+      "peakKiB": 180376,
+      "workMs": 29.850082999999984,
+      "endToEndMs": 381.51954199999454,
+      "cpuUs": 37548
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 30.968708999999997,
+        "cpuUs": 25232,
+        "peakKiB": 69728,
+        "writes": 1,
+        "elapsed": 77.12662500000442
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.185542000000005,
+        "cpuUs": 4987,
+        "peakKiB": 67372,
+        "writes": 0,
+        "elapsed": 50.7834589999984
+      },
+      "peakKiB": 69728,
+      "workMs": 37.154251,
+      "endToEndMs": 127.91008400000283,
+      "cpuUs": 30219
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 32.712625,
+        "cpuUs": 49921,
+        "peakKiB": 210120,
+        "writes": 1,
+        "elapsed": 331.7816670000029
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 10.642166999999972,
+        "cpuUs": 34519,
+        "peakKiB": 209264,
+        "writes": 0,
+        "elapsed": 313.68129199999385
+      },
+      "peakKiB": 210120,
+      "workMs": 43.354791999999975,
+      "endToEndMs": 645.4629589999968,
+      "cpuUs": 84440
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-15",
+      "first": {
+        "phase": "first",
+        "ms": 32.027084,
+        "cpuUs": 48659,
+        "peakKiB": 209420,
+        "writes": 1,
+        "elapsed": 328.3011670000051
+      },
+      "restart": null,
+      "peakKiB": 209420,
+      "workMs": 32.027084,
+      "endToEndMs": 328.3011670000051,
+      "cpuUs": 48659
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-15",
+      "first": {
+        "phase": "first",
+        "ms": 31.738082999999996,
+        "cpuUs": 25779,
+        "peakKiB": 70728,
+        "writes": 1,
+        "elapsed": 79.51420900000085
+      },
+      "restart": null,
+      "peakKiB": 70728,
+      "workMs": 31.738082999999996,
+      "endToEndMs": 79.51420900000085,
+      "cpuUs": 25779
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-15",
+      "first": {
+        "phase": "first",
+        "ms": 25.477874999999983,
+        "cpuUs": 29849,
+        "peakKiB": 180712,
+        "writes": 1,
+        "elapsed": 204.8357079999987
+      },
+      "restart": null,
+      "peakKiB": 180712,
+      "workMs": 25.477874999999983,
+      "endToEndMs": 204.8357079999987,
+      "cpuUs": 29849
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 25.760207999999977,
+        "cpuUs": 45700,
+        "peakKiB": 210216,
+        "writes": 0,
+        "elapsed": 325.20754200000374
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 28.85754099999997,
+        "cpuUs": 44119,
+        "peakKiB": 209732,
+        "writes": 1,
+        "elapsed": 328.67987500000163
+      },
+      "peakKiB": 210216,
+      "workMs": 54.61774899999995,
+      "endToEndMs": 653.8874170000054,
+      "cpuUs": 89819
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 20.197332999999986,
+        "cpuUs": 23489,
+        "peakKiB": 179460,
+        "writes": 0,
+        "elapsed": 201.39904100000422
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.673833000000002,
+        "cpuUs": 21757,
+        "peakKiB": 179636,
+        "writes": 1,
+        "elapsed": 198.5083749999976
+      },
+      "peakKiB": 179636,
+      "workMs": 37.87116599999999,
+      "endToEndMs": 399.90741600000183,
+      "cpuUs": 45246
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-15",
+      "first": {
+        "phase": "first",
+        "ms": 24.000292,
+        "cpuUs": 18749,
+        "peakKiB": 69468,
+        "writes": 0,
+        "elapsed": 70.43574999999691
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 16.706624999999995,
+        "cpuUs": 14170,
+        "peakKiB": 69164,
+        "writes": 1,
+        "elapsed": 61.44220800000039
+      },
+      "peakKiB": 69468,
+      "workMs": 40.706917,
+      "endToEndMs": 131.8779579999973,
+      "cpuUs": 32919
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-16",
+      "first": {
+        "phase": "first",
+        "ms": 32.913374999999974,
+        "cpuUs": 53605,
+        "peakKiB": 209380,
+        "writes": 1,
+        "elapsed": 326.64658300000156
+      },
+      "restart": null,
+      "peakKiB": 209380,
+      "workMs": 32.913374999999974,
+      "endToEndMs": 326.64658300000156,
+      "cpuUs": 53605
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-16",
+      "first": {
+        "phase": "first",
+        "ms": 25.209791999999993,
+        "cpuUs": 29373,
+        "peakKiB": 181384,
+        "writes": 1,
+        "elapsed": 206.20841700000165
+      },
+      "restart": null,
+      "peakKiB": 181384,
+      "workMs": 25.209791999999993,
+      "endToEndMs": 206.20841700000165,
+      "cpuUs": 29373
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-16",
+      "first": {
+        "phase": "first",
+        "ms": 33.66870900000001,
+        "cpuUs": 27084,
+        "peakKiB": 70272,
+        "writes": 1,
+        "elapsed": 80.2633330000026
+      },
+      "restart": null,
+      "peakKiB": 70272,
+      "workMs": 33.66870900000001,
+      "endToEndMs": 80.2633330000026,
+      "cpuUs": 27084
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 20.969332999999978,
+        "cpuUs": 24307,
+        "peakKiB": 180744,
+        "writes": 0,
+        "elapsed": 201.00437500000407
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 18.49562499999999,
+        "cpuUs": 23896,
+        "peakKiB": 181100,
+        "writes": 1,
+        "elapsed": 196.92270799999824
+      },
+      "peakKiB": 181100,
+      "workMs": 39.46495799999997,
+      "endToEndMs": 397.9270830000023,
+      "cpuUs": 48203
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 23.666750000000008,
+        "cpuUs": 19037,
+        "peakKiB": 69796,
+        "writes": 0,
+        "elapsed": 72.50283399999898
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.237916,
+        "cpuUs": 13711,
+        "peakKiB": 68872,
+        "writes": 1,
+        "elapsed": 63.422082999997656
+      },
+      "peakKiB": 69796,
+      "workMs": 40.904666000000006,
+      "endToEndMs": 135.92491699999664,
+      "cpuUs": 32748
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 25.86958400000003,
+        "cpuUs": 46268,
+        "peakKiB": 208816,
+        "writes": 0,
+        "elapsed": 320.0115420000002
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 29.176750000000027,
+        "cpuUs": 52408,
+        "peakKiB": 210696,
+        "writes": 1,
+        "elapsed": 335.64545799999905
+      },
+      "peakKiB": 210696,
+      "workMs": 55.04633400000006,
+      "endToEndMs": 655.6569999999992,
+      "cpuUs": 98676
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 27.733124999999994,
+        "cpuUs": 23352,
+        "peakKiB": 69764,
+        "writes": 1,
+        "elapsed": 76.11683300000004
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 7.026416999999995,
+        "cpuUs": 5406,
+        "peakKiB": 67660,
+        "writes": 0,
+        "elapsed": 55.43933300000208
+      },
+      "peakKiB": 69764,
+      "workMs": 34.75954199999999,
+      "endToEndMs": 131.55616600000212,
+      "cpuUs": 28758
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 32.34445900000003,
+        "cpuUs": 51949,
+        "peakKiB": 209540,
+        "writes": 1,
+        "elapsed": 336.75337500000023
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.814416000000051,
+        "cpuUs": 34916,
+        "peakKiB": 209104,
+        "writes": 0,
+        "elapsed": 315.4759589999958
+      },
+      "peakKiB": 209540,
+      "workMs": 44.15887500000008,
+      "endToEndMs": 652.229333999996,
+      "cpuUs": 86865
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-16",
+      "first": {
+        "phase": "first",
+        "ms": 29.110625,
+        "cpuUs": 33686,
+        "peakKiB": 180912,
+        "writes": 1,
+        "elapsed": 216.18483299999934
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 5.1834169999999915,
+        "cpuUs": 9605,
+        "peakKiB": 178648,
+        "writes": 0,
+        "elapsed": 196.23487499999464
+      },
+      "peakKiB": 180912,
+      "workMs": 34.29404199999999,
+      "endToEndMs": 412.419707999994,
+      "cpuUs": 43291
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 25.102249999999998,
+        "cpuUs": 20030,
+        "peakKiB": 70004,
+        "writes": 0,
+        "elapsed": 72.05229099999997
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 20.022958000000003,
+        "cpuUs": 16180,
+        "peakKiB": 69320,
+        "writes": 1,
+        "elapsed": 67.52862500000629
+      },
+      "peakKiB": 70004,
+      "workMs": 45.125208,
+      "endToEndMs": 139.58091600000625,
+      "cpuUs": 36210
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 26.439458000000002,
+        "cpuUs": 44581,
+        "peakKiB": 209788,
+        "writes": 0,
+        "elapsed": 331.73679200000333
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 31.11304100000001,
+        "cpuUs": 54299,
+        "peakKiB": 210236,
+        "writes": 1,
+        "elapsed": 334.40650100000494
+      },
+      "peakKiB": 210236,
+      "workMs": 57.55249900000001,
+      "endToEndMs": 666.1432930000083,
+      "cpuUs": 98880
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 22.74837500000001,
+        "cpuUs": 26408,
+        "peakKiB": 179700,
+        "writes": 0,
+        "elapsed": 210.0706250000003
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.999875000000003,
+        "cpuUs": 22272,
+        "peakKiB": 180040,
+        "writes": 1,
+        "elapsed": 205.5503749999989
+      },
+      "peakKiB": 180040,
+      "workMs": 40.74825000000001,
+      "endToEndMs": 415.6209999999992,
+      "cpuUs": 48680
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 31.208624999999998,
+        "cpuUs": 25374,
+        "peakKiB": 69960,
+        "writes": 1,
+        "elapsed": 78.86812500000087
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.612583000000001,
+        "cpuUs": 5714,
+        "peakKiB": 67424,
+        "writes": 0,
+        "elapsed": 52.68500000000495
+      },
+      "peakKiB": 69960,
+      "workMs": 37.821208,
+      "endToEndMs": 131.55312500000582,
+      "cpuUs": 31088
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 25.827915999999988,
+        "cpuUs": 30274,
+        "peakKiB": 181396,
+        "writes": 1,
+        "elapsed": 201.45583299999998
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.667709000000002,
+        "cpuUs": 8071,
+        "peakKiB": 178864,
+        "writes": 0,
+        "elapsed": 183.52049999999872
+      },
+      "peakKiB": 181396,
+      "workMs": 30.49562499999999,
+      "endToEndMs": 384.9763329999987,
+      "cpuUs": 38345
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-17",
+      "first": {
+        "phase": "first",
+        "ms": 31.32245899999998,
+        "cpuUs": 51917,
+        "peakKiB": 210512,
+        "writes": 1,
+        "elapsed": 326.10862500000076
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.368625000000009,
+        "cpuUs": 31727,
+        "peakKiB": 209464,
+        "writes": 0,
+        "elapsed": 308.4930420000019
+      },
+      "peakKiB": 210512,
+      "workMs": 42.69108399999999,
+      "endToEndMs": 634.6016670000026,
+      "cpuUs": 83644
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-17",
+      "first": {
+        "phase": "first",
+        "ms": 25.354000000000013,
+        "cpuUs": 29248,
+        "peakKiB": 180448,
+        "writes": 1,
+        "elapsed": 206.23537499999657
+      },
+      "restart": null,
+      "peakKiB": 180448,
+      "workMs": 25.354000000000013,
+      "endToEndMs": 206.23537499999657,
+      "cpuUs": 29248
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-17",
+      "first": {
+        "phase": "first",
+        "ms": 33.81812500000001,
+        "cpuUs": 27167,
+        "peakKiB": 70144,
+        "writes": 1,
+        "elapsed": 81.62116699999751
+      },
+      "restart": null,
+      "peakKiB": 70144,
+      "workMs": 33.81812500000001,
+      "endToEndMs": 81.62116699999751,
+      "cpuUs": 27167
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-17",
+      "first": {
+        "phase": "first",
+        "ms": 31.991750000000025,
+        "cpuUs": 47617,
+        "peakKiB": 209196,
+        "writes": 1,
+        "elapsed": 328.73516599999857
+      },
+      "restart": null,
+      "peakKiB": 209196,
+      "workMs": 31.991750000000025,
+      "endToEndMs": 328.73516599999857,
+      "cpuUs": 47617
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 24.926958000000013,
+        "cpuUs": 29547,
+        "peakKiB": 181068,
+        "writes": 1,
+        "elapsed": 204.89949999999953
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 4.497415999999987,
+        "cpuUs": 7819,
+        "peakKiB": 178280,
+        "writes": 0,
+        "elapsed": 181.8772089999984
+      },
+      "peakKiB": 181068,
+      "workMs": 29.424374,
+      "endToEndMs": 386.77670899999794,
+      "cpuUs": 37366
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 35.04262499999999,
+        "cpuUs": 50900,
+        "peakKiB": 210040,
+        "writes": 1,
+        "elapsed": 347.79816700000083
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 11.823500000000024,
+        "cpuUs": 30770,
+        "peakKiB": 209812,
+        "writes": 0,
+        "elapsed": 320.0729160000046
+      },
+      "peakKiB": 210040,
+      "workMs": 46.86612500000001,
+      "endToEndMs": 667.8710830000055,
+      "cpuUs": 81670
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "id": "receipt-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 31.01754199999999,
+        "cpuUs": 24632,
+        "peakKiB": 69560,
+        "writes": 1,
+        "elapsed": 77.26787499999773
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 6.580166999999996,
+        "cpuUs": 5260,
+        "peakKiB": 67304,
+        "writes": 0,
+        "elapsed": 53.32108299999527
+      },
+      "peakKiB": 69560,
+      "workMs": 37.59770899999999,
+      "endToEndMs": 130.588957999993,
+      "cpuUs": 29892
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "id": "revision-18",
+      "first": {
+        "phase": "first",
+        "ms": 32.934375,
+        "cpuUs": 26266,
+        "peakKiB": 70260,
+        "writes": 1,
+        "elapsed": 78.89116599999397
+      },
+      "restart": null,
+      "peakKiB": 70260,
+      "workMs": 32.934375,
+      "endToEndMs": 78.89116599999397,
+      "cpuUs": 26266
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "id": "revision-18",
+      "first": {
+        "phase": "first",
+        "ms": 32.69295900000003,
+        "cpuUs": 50103,
+        "peakKiB": 209648,
+        "writes": 1,
+        "elapsed": 327.7519160000011
+      },
+      "restart": null,
+      "peakKiB": 209648,
+      "workMs": 32.69295900000003,
+      "endToEndMs": 327.7519160000011,
+      "cpuUs": 50103
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "id": "revision-18",
+      "first": {
+        "phase": "first",
+        "ms": 25.51279199999999,
+        "cpuUs": 29394,
+        "peakKiB": 180664,
+        "writes": 1,
+        "elapsed": 200.95924999999988
+      },
+      "restart": null,
+      "peakKiB": 180664,
+      "workMs": 25.51279199999999,
+      "endToEndMs": 200.95924999999988,
+      "cpuUs": 29394
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "id": "draft-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 23.428875000000005,
+        "cpuUs": 18559,
+        "peakKiB": 69464,
+        "writes": 0,
+        "elapsed": 68.57937500000116
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.146875,
+        "cpuUs": 13643,
+        "peakKiB": 68748,
+        "writes": 1,
+        "elapsed": 62.29670800000167
+      },
+      "peakKiB": 69464,
+      "workMs": 40.575750000000006,
+      "endToEndMs": 130.87608300000284,
+      "cpuUs": 32202
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "id": "draft-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 19.189459,
+        "cpuUs": 23247,
+        "peakKiB": 180556,
+        "writes": 0,
+        "elapsed": 195.1974579999951
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 17.862291999999997,
+        "cpuUs": 22345,
+        "peakKiB": 179920,
+        "writes": 1,
+        "elapsed": 197.74312500000087
+      },
+      "peakKiB": 180556,
+      "workMs": 37.051750999999996,
+      "endToEndMs": 392.94058299999597,
+      "cpuUs": 45592
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "id": "draft-exit-18",
+      "first": {
+        "phase": "first",
+        "ms": 26.205332999999996,
+        "cpuUs": 48545,
+        "peakKiB": 208828,
+        "writes": 0,
+        "elapsed": 326.36641699999745
+      },
+      "restart": {
+        "phase": "restart",
+        "ms": 24.45875000000001,
+        "cpuUs": 44071,
+        "peakKiB": 210244,
+        "writes": 1,
+        "elapsed": 322.8667079999941
+      },
+      "peakKiB": 210244,
+      "workMs": 50.664083000000005,
+      "endToEndMs": 649.2331249999916,
+      "cpuUs": 92616
+    }
+  ],
+  "postgres": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "initialDatabaseBytes": {
+    "agentplat": 9919511,
+    "langgraph": 7896087,
+    "mastra": 9640983
+  },
+  "warmDatabaseBytes": {
+    "agentplat": 10214423,
+    "langgraph": 7994391,
+    "mastra": 9747479
+  },
+  "finalDatabaseBytes": {
+    "agentplat": 10943511,
+    "langgraph": 8928279,
+    "mastra": 9976855
+  },
+  "summary": [
+    {
+      "engine": "agentplat",
+      "scenario": "revision",
+      "completed": 18,
+      "medianWorkMs": 33.889667,
+      "medianEndToEndMs": 81.43193749999864,
+      "medianPeakKiB": 70224,
+      "medianNodeCpuUs": 27125.5
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "draft-exit",
+      "completed": 18,
+      "medianWorkMs": 40.985374500000006,
+      "medianEndToEndMs": 135.5458749999998,
+      "medianPeakKiB": 69664,
+      "medianNodeCpuUs": 32935.5
+    },
+    {
+      "engine": "agentplat",
+      "scenario": "receipt-exit",
+      "completed": 18,
+      "medianWorkMs": 37.521500499999995,
+      "medianEndToEndMs": 131.0710414999994,
+      "medianPeakKiB": 69878,
+      "medianNodeCpuUs": 30458
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "revision",
+      "completed": 18,
+      "medianWorkMs": 26.06004200000001,
+      "medianEndToEndMs": 211.42731300000014,
+      "medianPeakKiB": 180574,
+      "medianNodeCpuUs": 30114.5
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "draft-exit",
+      "completed": 18,
+      "medianWorkMs": 39.362416499999995,
+      "medianEndToEndMs": 400.7052924999989,
+      "medianPeakKiB": 180800,
+      "medianNodeCpuUs": 47379
+    },
+    {
+      "engine": "langgraph",
+      "scenario": "receipt-exit",
+      "completed": 18,
+      "medianWorkMs": 30.11618749999998,
+      "medianEndToEndMs": 391.56012550000014,
+      "medianPeakKiB": 180700,
+      "medianNodeCpuUs": 37457
+    },
+    {
+      "engine": "mastra",
+      "scenario": "revision",
+      "completed": 18,
+      "medianWorkMs": 32.425167000000016,
+      "medianEndToEndMs": 332.7338959999979,
+      "medianPeakKiB": 209692,
+      "medianNodeCpuUs": 50979
+    },
+    {
+      "engine": "mastra",
+      "scenario": "draft-exit",
+      "completed": 18,
+      "medianWorkMs": 51.44777050000005,
+      "medianEndToEndMs": 654.7722085000023,
+      "medianPeakKiB": 210186,
+      "medianNodeCpuUs": 92108.5
+    },
+    {
+      "engine": "mastra",
+      "scenario": "receipt-exit",
+      "completed": 18,
+      "medianWorkMs": 43.38262499999999,
+      "medianEndToEndMs": 655.6522915000005,
+      "medianPeakKiB": 209736,
+      "medianNodeCpuUs": 83298
+    }
+  ]
+}
