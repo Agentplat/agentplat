@@ -1,5 +1,9 @@
 import { AgentPlatError } from "@agentplat/core";
 import type { ISODateTime, JsonObject, JsonValue } from "@agentplat/core";
+import type {
+  KnowledgeFragmentCitation,
+  RetrievalResult,
+} from "@agentplat/memory";
 
 /** One immutable document included in a knowledge bundle revision. */
 export interface KnowledgeDocument {
@@ -27,12 +31,14 @@ export interface KnowledgeBundleStore {
     reference: string,
   ): Promise<KnowledgeBundleRevision | undefined>;
   list(tenantId: string, bundleId: string): Promise<KnowledgeBundleRevision[]>;
+  /** Atomically reject duplicate references or versions within a tenant and bundle. */
   insert(bundle: KnowledgeBundleRevision): Promise<boolean>;
 }
 
 /** Test-oriented in-memory knowledge bundle store. */
 export class InMemoryKnowledgeBundleStore implements KnowledgeBundleStore {
   private readonly bundles = new Map<string, KnowledgeBundleRevision>();
+  private readonly versions = new Set<string>();
   async load(tenantId: string, reference: string) {
     const value = this.bundles.get(`${tenantId}\u0000${reference}`);
     return value ? structuredClone(value) : undefined;
@@ -47,8 +53,14 @@ export class InMemoryKnowledgeBundleStore implements KnowledgeBundleStore {
   }
   async insert(bundle: KnowledgeBundleRevision) {
     const key = `${bundle.tenantId}\u0000${bundle.reference}`;
-    if (this.bundles.has(key)) return false;
+    const version = JSON.stringify([
+      bundle.tenantId,
+      bundle.bundleId,
+      bundle.version,
+    ]);
+    if (this.versions.has(version) || this.bundles.has(key)) return false;
     this.bundles.set(key, structuredClone(bundle));
+    this.versions.add(version);
     return true;
   }
 }
@@ -109,43 +121,33 @@ export class KnowledgeBundleRegistry {
         documentId: document.documentId,
         title: document.title,
         content: document.content,
-        metadata: document.metadata ?? {},
+        metadata: structuredClone(document.metadata ?? {}),
       };
     });
-    const content: JsonObject = {
-      schemaVersion: 1,
-      bundleId: input.bundleId,
-      version: input.version,
-      documents,
-    };
-    const digest = await digestJson("knowledge-bundle-revision-v1", content);
-    const reference = `knowledge://${input.bundleId}@${input.version}:${digest}`;
-    const bundle: KnowledgeBundleRevision = {
+    const draft = {
       tenantId: input.tenantId,
       bundleId: input.bundleId,
       version: input.version,
-      reference,
-      digest,
       documents,
       createdAt: this.clock().toISOString(),
     };
-    const existingVersion = (
-      await this.store.list(input.tenantId, input.bundleId)
-    ).find((candidate) => candidate.version === input.version);
-    if (existingVersion) {
-      if (existingVersion.digest === digest) return existingVersion;
-      throw new AgentPlatError(
-        "CONFLICT",
-        "Knowledge bundle version is bound to different content",
-      );
-    }
-    if (!(await this.store.insert(bundle))) {
-      throw new AgentPlatError(
-        "CONFLICT",
-        "Knowledge bundle changed concurrently",
-      );
-    }
-    return structuredClone(bundle);
+    const digest = await revisionDigest(draft);
+    const reference = revisionReference(draft, digest);
+    const bundle: KnowledgeBundleRevision = { ...draft, reference, digest };
+    const existing = (
+      await this.store.list(draft.tenantId, draft.bundleId)
+    ).find((candidate) => candidate.version === draft.version);
+    if (!existing && (await this.store.insert(bundle)))
+      return structuredClone(bundle);
+    const replay =
+      existing?.reference === reference
+        ? existing
+        : await this.store.load(draft.tenantId, reference);
+    if (replay) return replay;
+    throw new AgentPlatError(
+      "CONFLICT",
+      "Knowledge bundle version is bound to different content",
+    );
   }
 
   async get(tenantId: string, reference: string) {
@@ -164,6 +166,114 @@ export class KnowledgeBundleRegistry {
       throw new AgentPlatError("NOT_FOUND", "Knowledge document not found");
     return structuredClone(document);
   }
+
+  /** Create a retrieval result with a verifiable span in the selected immutable revision. */
+  async readFragment(
+    tenantId: string,
+    revision: string,
+    documentId: string,
+    start: number,
+    end: number,
+  ): Promise<RetrievalResult & { citation: KnowledgeFragmentCitation }> {
+    const bundle = structuredClone(await this.get(tenantId, revision));
+    const digest = await revisionDigest(bundle);
+    if (
+      bundle.tenantId !== tenantId ||
+      bundle.digest !== digest ||
+      bundle.reference !== revision ||
+      revisionReference(bundle, digest) !== revision
+    ) {
+      throw new AgentPlatError(
+        "VALIDATION_ERROR",
+        "Invalid knowledge revision digest or scope",
+      );
+    }
+    const document = bundle.documents.find(
+      (candidate) => candidate.documentId === documentId,
+    );
+    if (!document)
+      throw new AgentPlatError("NOT_FOUND", "Knowledge document not found");
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      start >= end ||
+      end > document.content.length ||
+      splitsSurrogate(document.content, start) ||
+      splitsSurrogate(document.content, end)
+    ) {
+      throw new AgentPlatError(
+        "VALIDATION_ERROR",
+        "Invalid knowledge fragment span",
+      );
+    }
+    const content = document.content.slice(start, end);
+    const fragment = { revisionReference: revision, documentId, start, end };
+    const fragmentDigest = await digestJson("knowledge-fragment-v1", {
+      ...fragment,
+      content,
+    });
+    return {
+      sourceId: documentId,
+      content,
+      citation: {
+        ...fragment,
+        fragmentDigest,
+      },
+    };
+  }
+
+  /** Resolve a saved citation to its original text. The caller supplies the tenant authority. */
+  async resolveFragment(tenantId: string, citation: KnowledgeFragmentCitation) {
+    const { revisionReference, documentId, start, end, fragmentDigest } =
+      citation;
+    const result = await this.readFragment(
+      tenantId,
+      revisionReference,
+      documentId,
+      start,
+      end,
+    );
+    if (result.citation.fragmentDigest !== fragmentDigest) {
+      throw new AgentPlatError(
+        "VALIDATION_ERROR",
+        "Invalid knowledge fragment digest",
+      );
+    }
+    return result;
+  }
+}
+
+function splitsSurrogate(content: string, position: number): boolean {
+  return (
+    /[\uD800-\uDBFF]/u.test(content.charAt(position - 1)) &&
+    /[\uDC00-\uDFFF]/u.test(content.charAt(position))
+  );
+}
+
+function revisionDigest(
+  bundle: Pick<KnowledgeBundleRevision, "bundleId" | "version" | "documents">,
+) {
+  return digestJson("knowledge-bundle-revision-v1", {
+    schemaVersion: 1,
+    bundleId: bundle.bundleId,
+    version: bundle.version,
+    documents: bundle.documents.map(
+      ({ documentId, title, content, metadata }) => ({
+        documentId,
+        title,
+        content,
+        metadata,
+      }),
+    ),
+  });
+}
+
+function revisionReference(
+  bundle: Pick<KnowledgeBundleRevision, "bundleId" | "version">,
+  digest: string,
+) {
+  return `knowledge://${bundle.bundleId}@${bundle.version}:${digest}`;
 }
 
 async function digestJson(domain: string, value: JsonValue) {

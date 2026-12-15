@@ -41,3 +41,8 @@ The [external developer pilot](getting-started/adoption-pilot.md) remains pendin
 participants in its current record. No completion-rate or onboarding-time
 improvement is claimed. Independent tutorials and adopter reports may be linked
 once available, with authorship and any affiliation disclosed.
+
+For a comparative evaluation, use the [draft independent pilot protocol](research/comparative-pilot-protocol.md)
+and the [cost-per-accepted-task calculator](../experiments/accepted-task-cost/README.md).
+The calculator includes failed and abandoned cases and reconciles costs
+against separate totals. Its bundled inputs are synthetic.

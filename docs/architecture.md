@@ -6,6 +6,57 @@ AgentPlat is layered from core IDs/contracts and events through runtime, session
 
 Start points: `packages/core`, `packages/runtime`, `packages/rooms`, `packages/collective-runtime`, `packages/mesh`, `packages/mcp` and `examples/`. Use package READMEs for API details and ADRs for architectural decisions.
 
+## Execution
+
+```mermaid
+flowchart LR
+  App[Application or Rooms API] --> Room[AgentPlat Agent Room]
+  Room --> Runtime[Agent runtime]
+  Runtime --> Provider[Registered provider]
+  Room --> Coordination[Optional Collective Runtime]
+  Coordination --> Mesh[Optional Agent Mesh peers]
+```
+
+Rooms own tasks, runs, artifacts and approvals. Runtime executes through a
+registered provider. Collective Runtime coordinates work across agents, and
+Agent Mesh extends coordination across peers.
+
+## Persistence
+
+```mermaid
+flowchart LR
+  Room[Room service] --> Port[RoomRepository]
+  Port --> Memory[In-memory adapter]
+  Port --> Postgres[PostgreSQL adapter]
+  Postgres --> DB[(Room state and events)]
+  DB --> Delivery[Event delivery and projections]
+```
+
+The selected repository determines where Room state and artifact revisions
+survive. Persistent event delivery and projections consume committed records.
+An external effect uses its own persistence and recovery boundary.
+
+## Authority
+
+```mermaid
+flowchart LR
+  Identity[Application verifies identity] --> Policy[Room policy and human approval]
+  Policy --> Gate[Connected action checkpoint]
+  Gate --> Effect[Application effect adapter]
+  Effect --> Journal[(Effect sink and receipt)]
+  Policy --> History[(Room approval history)]
+```
+
+A human reviewer resolves the Room approval for its declared target. An
+explicitly connected action checkpoint checks permission to proceed. The
+application's effect adapter and sink confirm whether an external write
+committed and retain the operation receipt for retries. In the protected
+action example, the example-owned PostgreSQL effect table records the stable
+operation ID, and the Room retains approval and execution history. See the
+[integration controls](getting-started/integration-controls.md).
+
+## Optional compositions
+
 Specified future evolution is kept separate from implemented package behavior.
 The [agent purpose governance design](./agent-governance/README.md) specifies
 additive instruction/purpose interaction modes, owner-governed configuration,
@@ -19,53 +70,8 @@ implemented core process runner, task/outcome integrity, PostgreSQL and Temporal
 adapters, the Agent Room gate bridge and progressive autonomy. Unchecked
 acceptance items remain explicit non-claims.
 
-AgentPlat Agent Morphogenesis is an opt-in future-baseline composition under
-`@agentplat/collective-runtime/morphogenesis`. Governed Durable Workflows owns
-its process run; Morphogenesis owns bounded observations, proposals, decisions,
-the morphology head and domain receipts; existing lifecycle, membership, Team,
-Work and Action boundaries retain authority. PostgreSQL state lives in the
-Collective Host adapter, Room/Mesh projections remain authority-neutral, and
-the frozen collective capability V1 denominator is unchanged.
-
-The additive V2 profile compiles advanced organizational operators into those
-same owners. Governed operator admission binds an approved agent/person/quorum
-decision to a Policy V2 plan and execution fence; a separate durable
-compensation journal handles pre-commit reversal. Mission Lifecycle and Interop
-are explicit opt-in entry points, never alternate authority planes.
-
-Morphogenesis Strategy Adaptation V3 reuses the existing local strategy
-adaptation reducer, Trust safety projections and Collective Host persistence.
-Its catalog, outcome and counterfactual records are content-free; a separate
-governance CAS state owns lifecycle status while ordinary Morphogenesis
-decision/execution continues to own organizational effects.
-
-Morphogenesis Collective Strategy Intelligence V4 specializes the existing
-Strategy Evidence Exchange, Collective Sync and Strategy Convergence. Agent
-Mesh carries content-free signed evidence; receiving peers reapply local
-catalog, Trust, compatibility, diversity and governance policy. Collective
-certificates are bounded advice and never remote execution authority.
-
-Morphogenesis Governed Strategy Synthesis V5 turns evidenced catalog gaps into
-declarative candidates. Generation, reproducible simulation, independent
-certification, Blueprint/Trust/Inference eligibility, governance review,
-experimental canary and catalog materialization are distinct boundaries. No
-stage installs code or creates execution authority.
-
-Morphogenesis Governed Agent Genesis V6 composes V2 synthesized profiles with
-the existing Agent Factory, Membership, attestation, retirement, Rooms, Mesh
-and Work owners. Sandbox and probation remain authority-free; reviewed
-admission, Membership, attestation and Work issuance are separate durable
-boundaries.
-
-Morphogenesis Governed Organizational Evolution V7 coordinates whole-collective
-successor epochs through existing Morphogenesis, Dynamic Topology, Membership,
-Work and Action owners. Plans, canaries and handoffs remain content-free and do
-not consolidate authority.
-
-Morphogenesis Constitutional Continuity V8 preserves mission and authority
-invariants across organizational generations. Proofs and meta-review authorize
-only successor constitutional epochs; local subsystem owners remain unchanged.
-
+The [Agent Morphogenesis profile history](architecture/morphogenesis-evolution.md)
+describes the opt-in organizational capabilities and their authority owners.
 
 A2A interoperability is opt-in through `@agentplat/a2a`. The shared
 `@agentplat/agent-registry` indexes published local references, external Agent
@@ -90,15 +96,6 @@ adds revisioned personal/shared memory under Rooms, a PostgreSQL adapter with an
 independent migration ledger, exact memory snapshots and reviewed definition
 selection through existing governance. Workflows, outcomes and external
 notification ownership retain their existing boundaries.
-
-The opt-in `@agentplat/artifacts` package provides tenant-scoped durable work
-products, immutable content revisions, compare-and-set updates and reference
-events. Applications register its create/read/update tools explicitly through
-the existing runtime `ToolRegistry`. The PostgreSQL adapter persists artifact
-heads and revisions; event delivery uses a transactional outbox. HTML remains
-inert and consumers isolate previews. See the
-[package guide](../packages/artifacts/README.md) and
-[PostgreSQL adapter](../packages/artifacts-postgres/README.md).
 
 The opt-in `@agentplat/artifacts` package provides tenant-scoped durable work
 products, immutable content revisions, compare-and-set updates and reference

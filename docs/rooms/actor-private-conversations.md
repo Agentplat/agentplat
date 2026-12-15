@@ -39,7 +39,11 @@ verified request context and prevents a model from selecting another Room.
 
 Conversations use a separate versioned ledger in `rooms-postgres`;
 `runRoomConversationMigrations` installs V1, without changing the existing Room
-migration head. `PostgresRoomConversationStore` persists CAS-protected documents.
+migration head. With a package version that exposes
+`checkRoomPostgresMigrationReadiness`, select `actor-conversations` in the
+[pre-start migration check](../agent-rooms-postgres-migration.md#check-before-starting-workers)
+for a deployment that also uses the main Room schema.
+`PostgresRoomConversationStore` persists CAS-protected documents.
 `backfill` takes an explicit legacy message set and a verified human owner mapping;
 missing/ambiguous ownership fails closed. No heuristic owner promotion occurs.
 Legacy messages remain internal until explicitly migrated. Backfill is immutable

@@ -34,8 +34,8 @@ with Ctrl+C.
 ## Use the adapter in your application
 
 The example builds the adapter from this checkout and copies the compiled
-browser module into the static site. To use the published adapter in your own
-bundled browser project, install the package:
+module declared by `@agentplat/model-gemini/chrome` into the static site. To use
+the published adapter in your own bundled browser project, install the package:
 
 ```sh
 npm install --save-exact @agentplat/model-gemini@1.11.0

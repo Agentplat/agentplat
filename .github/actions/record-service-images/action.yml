@@ -1,0 +1,46 @@
+name: Record service image identities
+description: Record the actual platform and Docker image IDs used by a test job
+inputs:
+  service-ids:
+    description: Space-separated Docker container IDs from the job services context
+    required: true
+  job-status:
+    description: Result of the job before collecting this evidence
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Inspect running service image identities
+      id: evidence
+      shell: bash
+      env:
+        SERVICE_IDS: ${{ inputs.service-ids }}
+        TEST_RESULT: ${{ inputs.job-status }}
+        WORKFLOW_SHA: ${{ github.workflow_sha }}
+      run: |
+        set -euo pipefail
+        evidence=$(mktemp -d "$RUNNER_TEMP/service-images.XXXXXX")
+        jq -n \
+          --arg source "$(git rev-parse HEAD)" --arg workflow "$WORKFLOW_SHA" \
+          --arg job "$GITHUB_JOB" --arg result "$TEST_RESULT" \
+          --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+          '{source: $source, workflow: $workflow, job: $job, result: $result, run: $run, attempt: $attempt}' \
+          > "$evidence/job.json"
+        read -r -a services <<< "$SERVICE_IDS"
+        test "${#services[@]}" -gt 0
+        for id in "${services[@]}"; do
+          [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+          reference=$(docker container inspect --format '{{.Config.Image}}' "$id")
+          [[ "$reference" =~ @sha256:[a-f0-9]{64}$ ]]
+          image=$(docker container inspect --format '{{.Image}}' "$id")
+          docker image inspect "$image" | jq -e --arg reference "$reference" '
+            .[0] | {reference: $reference, imageId: .Id, repoDigests: .RepoDigests,
+              os: .Os, architecture: .Architecture, variant: .Variant}' > "$evidence/$id.json"
+        done
+        echo "directory=$evidence" >> "$GITHUB_OUTPUT"
+    - name: Retain test image evidence
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: service-images-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ steps.evidence.outputs.directory }}
+        if-no-files-found: error

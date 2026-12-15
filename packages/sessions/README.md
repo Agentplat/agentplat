@@ -4,18 +4,14 @@ Typed, ephemeral multi-agent turn orchestration over an `AgentRuntime`. Sessions
 coordinate speakers, bounded history, stopping rules, usage and one unified
 event stream. They do not persist Rooms or grant tool permissions.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/sessions@next
+npm install --save-exact @agentplat/sessions@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```ts
 import { createMultiAgentSession } from "@agentplat/sessions";
@@ -41,7 +37,20 @@ For product-ready interactive sessions, the package also provides explicit
 live-to-fallback provider switching (`fallbackPlatform`), token and
 application-estimated cost guardrails, typed UI capability flags, and the
 `buildScenarioInput` helper for simple form-driven scenarios. Fallbacks emit
-`turn_failed` and `provider_fallback`; they are never silent.
+`turn_failed` and `provider_fallback`. Turn events keep the same `turnId`
+throughout a fallback and carry the provider run identity in `attemptId`.
+The reducer clears the live turn text on `provider_fallback`, including when
+replaying older records without an attempt identity.
+
+Pass `attemptBudget` to reserve funds before each provider attempt. To use an
+existing shared budget account, pass the result of `createSessionSharedBudgetV1`
+from `@agentplat/rooms`. Configure the host's authenticated context, account,
+category, maximum cost per attempt and effective USD token prices. A denied
+reservation stops the session with `cost_budget`. An attempt with missing or
+unpriceable usage keeps its hold for reconciliation through the shared budget
+service. The reservation operation ID is `session:` followed by the
+`eventRecordDigestV1` of `{ sessionId, attemptId }` from the turn event.
+The existing `maxCostUsd` option remains a soft cap applied after completed turns.
 
 Use `@agentplat/sessions/http` for a Fetch-compatible stop registry. Its local
 `createMemorySessionRegistry({ ttlMs })` implementation cleans up idle handles,

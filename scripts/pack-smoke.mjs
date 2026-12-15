@@ -21,10 +21,11 @@ import { loadExternalTerminologyDenylist } from './public-audit-terminology.mjs'
 import { assertPackedInternalDependencyRanges } from './packed-manifest.mjs';
 import {
   assertPublicApiCompatibility,
-  inspectPackedTypeSurface,
-  inspectSourceTypeSurface,
+  assertRuntimeExportCoverage,
+  createPublicApiInspector,
 } from './public-api-surface.mjs';
 import { assertReleaseLine } from './release-line.mjs';
+import { compareStable1ReleaseSurfaces } from './stable1-release-history.mjs';
 
 const root = process.cwd();
 const alpha5BaselineTag = 'v0.3.0-alpha.5';
@@ -144,7 +145,7 @@ try {
     );
     assert.equal(packedManifest.name, packageEntry.name);
     assert.equal(packedManifest.version, sourceManifest.version);
-    assertPackedInternalDependencyRanges(packedManifest);
+    assertPackedInternalDependencyRanges(packedManifest, sourceManifest);
     await runPublicAudit({
       root: extractedPackageRoot,
       blockedTerms,
@@ -157,18 +158,8 @@ try {
     packedArtifacts.push({
       directoryName: packageEntry.name.slice('@agentplat/'.length),
       importSpecifiers: declaredImportSpecifiers(packedManifest),
-      surfaceRecords: declaredExportSubpaths(packedManifest).map((subpath) => ({
-        package: packageEntry.name,
-        subpath,
-        browser: packageEntry.browserEntrypoints.includes(subpath),
-        sideEffects: packedManifest.sideEffects,
-        dependencies: internalRuntimeDependencies(packedManifest),
-        ...inspectPackedTypeSurface(
-          extractedPackageRoot,
-          packedManifest,
-          subpath
-        ),
-      })),
+      extractedPackageRoot,
+      packedManifest,
       packageEntry,
       tarballReference,
     });
@@ -299,9 +290,24 @@ try {
     ),
   ];
 
+  const mcpPackages = new Set(['@agentplat/mcp-docs', '@agentplat/mcp-runtime']);
   for (const artifact of packedArtifacts) {
     const packageRoot = path.join(packageConsumerRoot, artifact.directoryName);
     await mkdir(packageRoot, { recursive: true });
+    if (mcpPackages.has(artifact.packageEntry.name)) {
+      workspaceWrites.push(copyFile(
+        path.join(root, 'scripts/pack-consumers/mcp-handshake.mjs'),
+        path.join(packageRoot, 'mcp-handshake.mjs')
+      ));
+    }
+    const contractFiles = ['verify-types.ts'];
+    if (artifact.packageEntry.name === '@agentplat/framework') {
+      const contract = 'framework-collective-public-contracts.test.mts';
+      contractFiles.push(contract);
+      workspaceWrites.push(
+        copyFile(path.join(root, 'tests', contract), path.join(packageRoot, contract))
+      );
+    }
     workspaceWrites.push(
       writeFile(
         path.join(packageRoot, 'package.json'),
@@ -313,6 +319,9 @@ try {
             type: 'module',
             dependencies: {
               [artifact.packageEntry.name]: artifact.tarballReference,
+              ...(artifact.packageEntry.name === '@agentplat/framework'
+                ? { '@agentplat/runtime': overrides['@agentplat/runtime'] }
+                : {}),
             },
             devDependencies: { '@types/node': '^20.10.0' },
           },
@@ -342,7 +351,7 @@ try {
               types: ['node'],
               lib: ['ES2022', 'DOM'],
             },
-            include: ['verify-types.ts'],
+            include: contractFiles,
           },
           null,
           2
@@ -923,6 +932,13 @@ try {
       cwd: artifactConsumerRoot,
       encoding: 'utf8',
     });
+    if (mcpPackages.has(artifact.packageEntry.name)) {
+      execFileSync(process.execPath, ['mcp-handshake.mjs', artifact.packageEntry.name], {
+        cwd: artifactConsumerRoot,
+        stdio: 'inherit',
+        timeout: 15_000,
+      });
+    }
     const result = JSON.parse(output.trim());
     for (const surface of result.surfaces) {
       runtimeSurfaces.set(surface.specifier, surface.runtimeExports);
@@ -937,6 +953,45 @@ try {
       { cwd: artifactConsumerRoot, stdio: 'inherit' }
     );
   }
+  const inspectPacked = createPublicApiInspector('packed', new Map(
+    packedArtifacts.map(({ packageEntry, extractedPackageRoot }) => [packageEntry.name, extractedPackageRoot])
+  ));
+  const packedSurfaces = packedArtifacts.flatMap(({ packageEntry, packedManifest, extractedPackageRoot }) =>
+    declaredExportSubpaths(packedManifest).map((subpath) => {
+      const specifier = subpath === '.' ? packageEntry.name : `${packageEntry.name}/${subpath.slice(2)}`;
+      const runtimeExports = runtimeSurfaces.get(specifier);
+      assert.ok(runtimeExports, `Missing runtime surface for ${specifier}`);
+      const record = {
+        package: packageEntry.name,
+        subpath,
+        browser: packageEntry.browserEntrypoints.includes(subpath),
+        sideEffects: packedManifest.sideEffects,
+        dependencies: internalRuntimeDependencies(packedManifest),
+        ...inspectPacked(extractedPackageRoot, packedManifest, subpath),
+        runtimeExports,
+      };
+      assertRuntimeExportCoverage(record);
+      return record;
+    })
+  );
+  const inspectAlpha5 = createPublicApiInspector('source', new Map(
+    alpha5Catalog.packages.map((entry) => [entry.name, path.join(alpha5ExtractionRoot, entry.directory)])
+  ));
+  const alpha5ApiSurface = alpha5Catalog.packages.flatMap((entry) => {
+    const packageRoot = path.join(alpha5ExtractionRoot, entry.directory);
+    const manifest = JSON.parse(
+      git(['show', `${alpha5BaselineTag}:${entry.directory}/package.json`])
+    );
+    return declaredExportSubpaths(manifest).map((subpath) => ({
+      package: entry.name,
+      subpath,
+      browser: entry.browserEntrypoints.includes(subpath),
+      sideEffects: manifest.sideEffects,
+      ...inspectAlpha5(packageRoot, manifest, subpath),
+    }));
+  });
+  assertPublicApiCompatibility(alpha5ApiSurface, packedSurfaces);
+  const stableSurfaces = await compareStable1ReleaseSurfaces(root, packedSurfaces);
   execFileSync(
     process.execPath,
     [
@@ -1120,32 +1175,8 @@ try {
         'utf8'
       )
     ).version,
-    records: packedArtifacts.flatMap((artifact) =>
-      artifact.surfaceRecords.map((record) => {
-        const specifier =
-          record.subpath === '.'
-            ? record.package
-            : `${record.package}/${record.subpath.slice(2)}`;
-        const runtimeExports = runtimeSurfaces.get(specifier);
-        assert.ok(runtimeExports, `Missing runtime surface for ${specifier}`);
-        return Object.freeze({ ...record, runtimeExports });
-      })
-    ),
+    records: packedSurfaces.map(({ valueExports, ...record }) => Object.freeze(record)),
   });
-  const alpha5ApiSurface = alpha5Catalog.packages.flatMap((entry) => {
-    const packageRoot = path.join(alpha5ExtractionRoot, entry.directory);
-    const manifest = JSON.parse(
-      git(['show', `${alpha5BaselineTag}:${entry.directory}/package.json`])
-    );
-    return declaredExportSubpaths(manifest).map((subpath) => ({
-      package: entry.name,
-      subpath,
-      browser: entry.browserEntrypoints.includes(subpath),
-      sideEffects: manifest.sideEffects,
-      ...inspectSourceTypeSurface(packageRoot, manifest, subpath),
-    }));
-  });
-  assertPublicApiCompatibility(alpha5ApiSurface, publicApiSurface.records);
   assert.equal(publicApiSurface.records.length, importedExportCount);
   const publicApiSurfaceDigest = createHash('sha256')
     .update(JSON.stringify(publicApiSurface))
@@ -1172,7 +1203,7 @@ try {
     );
   }
   console.log(
-    `Audited ${tarballs.length} tarballs, inventoried ${importedExportCount} packed API surfaces (${publicApiSurfaceDigest}), compiled ${alpha5ContractSources.length} unchanged Alpha 5 contract sources and the packed TypeScript declarations, ran conformance through pnpm and independent npm installs, replayed the signed three-peer scenario, verified allocation plus recovery fencing, exercised Trust policy/profile/eligibility, and verified the HTTP, durability, PostgreSQL, Rooms bridge and functional consumer surfaces.`
+    `Audited ${tarballs.length} tarballs, inventoried ${importedExportCount} packed API surfaces (${publicApiSurfaceDigest}), compiled ${alpha5ContractSources.length} unchanged Alpha 5 contract sources and the packed TypeScript declarations, checked ${stableSurfaces.length} stable release surfaces, ran conformance through pnpm and independent npm installs, replayed the signed three-peer scenario, verified allocation plus recovery fencing, exercised Trust policy/profile/eligibility, and verified the HTTP, durability, PostgreSQL, Rooms bridge and functional consumer surfaces.`
   );
 } finally {
   await rm(temporaryRoot, { recursive: true, force: true });

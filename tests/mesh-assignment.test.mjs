@@ -689,6 +689,36 @@ test('assignee records only a direct offer and its own prepared bid before accep
   assert.equal(duplicate.state, accepted.state);
 });
 
+test('assignee runtime rejoins retained allocation evidence to its Objective projection', async () => {
+  const { state } = await awaitingAward();
+  const snapshot = JSON.stringify(state.allocation);
+  const restored = restoreMeshAllocationState(JSON.parse(snapshot));
+  const joined = createMeshAllocationRuntimeState(
+    state.coordination,
+    state.discovery,
+    state.objectives,
+    restored
+  );
+  assert.deepEqual(joined, state);
+  const fingerprint = (value) =>
+    createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  assert.equal(fingerprint(joined.allocation), fingerprint(state.allocation));
+
+  const missingObjective = Object.freeze({
+    ...createMeshObjectiveWorkState({ identity: state.objectives.identity }),
+    lastLogicalTime: state.objectives.lastLogicalTime,
+  });
+  assert.throws(
+    () => createMeshAllocationRuntimeState(
+      state.coordination,
+      state.discovery,
+      missingObjective,
+      restored
+    ),
+    { name: 'TypeError', message: 'Mesh received offer Objective binding is invalid' }
+  );
+});
+
 test('assignee refuses offers unless the current Objective policy authorizes their exact binding', async () => {
   const withoutObjective = await assigneeRuntime(undefined, {
     objective: false,
@@ -1681,6 +1711,25 @@ test('an active assignee appends a causally ordered execution trail and terminal
   );
   assert.equal(checkpointed.accepted, true, checkpointed.code);
 
+  const offHeadResult = await preparedExecution(
+    'work.result', active.keys, active.resolver,
+    {
+      messageId: 'HAAAAAAAAAAAAAAAAAAAAA',
+      causationId: checkpoint.signed.messageId,
+      payloadPatch: { checkpointId: 'other-checkpoint' },
+    }
+  );
+  rejected(
+    evaluateMeshAllocationCommand(
+      checkpointed.state,
+      { kind: 'allocation.execution', preparedAt: 8, envelope: offHeadResult.signed },
+      at,
+      8
+    ),
+    'execution_phase_invalid',
+    checkpointed.state
+  );
+
   const result = await preparedExecution(
     'work.result',
     active.keys,
@@ -1710,6 +1759,26 @@ test('an active assignee appends a causally ordered execution trail and terminal
   assert.equal(
     completed.state.allocation.executionHeads[scope].resultId,
     'result-a'
+  );
+
+  const conflictingResult = await preparedExecution(
+    'work.result', active.keys, active.resolver,
+    {
+      messageId: 'HBAAAAAAAAAAAAAAAAAAAA',
+      sequence: 44,
+      causationId: checkpoint.signed.messageId,
+      payloadPatch: { checkpointId: 'checkpoint-a' },
+    }
+  );
+  rejected(
+    evaluateMeshAllocationCommand(
+      completed.state,
+      { kind: 'allocation.execution', preparedAt: 9, envelope: conflictingResult.signed },
+      at,
+      9
+    ),
+    'execution_duplicate_conflict',
+    completed.state
   );
 
   const afterTerminal = await preparedExecution(
@@ -2336,6 +2405,16 @@ test('lease renewal rejects causal forks, stale expiry, and policy limits withou
         fencingToken: 'authority-other',
       },
     }
+  );
+  rejected(
+    evaluateMeshAllocationCommand(
+      active.state,
+      { kind: 'allocation.lease_renew', preparedAt: 6, envelope: wrongAuthority.signed },
+      at,
+      6
+    ),
+    'lease_renewal_authority_invalid',
+    active.state
   );
   const forgedAuthority = structuredClone(renewed.state.allocation);
   forgedAuthority.leaseRenewals['lease-renewal-a'].envelope =

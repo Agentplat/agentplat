@@ -494,3 +494,204 @@ test("durable worker stops taking work after abort and leaves a claimed row reco
   assert.equal(processed, 0);
   assert.equal(committed, 0);
 });
+
+test("outbox batches skip expired claims and preserve replay after an ambiguous delivery", async (t) => {
+  for (const batchSize of [1, 4, 16, 64]) {
+    for (const latency of [50, 2_500]) {
+      await t.test(`batch ${batchSize}, delivery ${latency} ms`, async (t) => {
+        const duration = 30_000;
+        const clockOffset = 86_400_000;
+        let elapsed = 0;
+        t.mock.method(performance, "now", () => elapsed);
+        const now = () => clockOffset + elapsed;
+        const received = new Set();
+        const dispatches = [];
+        const rows = Array.from({ length: batchSize }, (_, index) => ({
+          scope,
+          effectId: `effect-${index}`,
+          messageId: `message-${index}`,
+          status: "pending",
+        }));
+        const currentClaim = (outbox) => {
+          const row = rows.find(({ effectId }) => effectId === outbox.effectId);
+          return row.status === "delivering" &&
+            row.claim.leaseToken === outbox.claim.leaseToken &&
+            row.claim.generation === outbox.claim.generation
+            ? row
+            : undefined;
+        };
+        const repository = {
+          async claimInbox() {
+            return [];
+          },
+          async claimOutbox({ workerId, limit, leaseDurationMs }) {
+            return rows
+              .filter(
+                (row) =>
+                  row.status === "pending" ||
+                  (row.status === "delivering" &&
+                    Date.parse(row.claim.expiresAt) <= now()),
+              )
+              .slice(0, limit)
+              .map((row) => {
+                row.status = "delivering";
+                row.claim = {
+                  workerId,
+                  leaseToken: `${workerId}:${row.effectId}`,
+                  generation: (row.claim?.generation ?? 0) + 1,
+                  expiresAt: new Date(now() + leaseDurationMs).toISOString(),
+                };
+                return { ...row };
+              });
+          },
+          async getOutboxClaimRemainingMs(outbox) {
+            const row = currentClaim(outbox);
+            return row
+              ? Math.max(0, Date.parse(row.claim.expiresAt) - now())
+              : 0;
+          },
+          async settleOutbox({ outbox, settlement }) {
+            assert.equal(settlement.disposition, "delivered");
+            const row = currentClaim(outbox);
+            if (!row || Date.parse(row.claim.expiresAt) <= now()) return false;
+            row.status = "delivered";
+            return true;
+          },
+        };
+        const worker = (workerId, deliveryLatency) =>
+          createMeshDurableWorker({
+            repository,
+            scope,
+            workerId,
+            outboxBatchSize: batchSize,
+            leaseDurationMs: duration,
+            processInbox: () => assert.fail("inbox is empty"),
+            deliverOutbox(outbox) {
+              assert.ok(Date.parse(outbox.claim.expiresAt) > now());
+              assert.ok(currentClaim(outbox));
+              dispatches.push(outbox);
+              received.add(outbox.messageId);
+              elapsed += deliveryLatency;
+              return { disposition: "delivered" };
+            },
+          });
+
+        const completed = Math.min(
+          batchSize,
+          Math.floor((duration - 1) / latency),
+        );
+        const first = await worker("worker-a", latency).runOnce();
+        assert.equal(first.inbox.claimed, 0);
+        assert.deepEqual(first.outbox, {
+          claimed: batchSize,
+          completed,
+          conflicted: batchSize - completed,
+          failed: 0,
+        });
+        assert.equal(
+          dispatches.length,
+          Math.min(batchSize, Math.ceil(duration / latency)),
+        );
+        const second = await worker("worker-b", 50).runOutboxBatch();
+        assert.deepEqual(second, {
+          claimed: batchSize - completed,
+          completed: batchSize - completed,
+          conflicted: 0,
+          failed: 0,
+        });
+        assert.equal(received.size, batchSize);
+        assert.ok(rows.every(({ status }) => status === "delivered"));
+        if (completed < batchSize) {
+          const [original, retry] = dispatches.filter(
+            ({ messageId }) => messageId === rows[completed].messageId,
+          );
+          assert.equal(retry.claim.generation, original.claim.generation + 1);
+          assert.notEqual(retry.claim.leaseToken, original.claim.leaseToken);
+          assert.equal(dispatches.length, batchSize + 1);
+        }
+      });
+    }
+  }
+});
+
+test("a delayed repository clock sample cannot authorize an outbox start", async (t) => {
+  let elapsed = 0;
+  t.mock.method(performance, "now", () => elapsed);
+  const diagnostics = [];
+  const worker = createMeshDurableWorker({
+    scope,
+    workerId: "worker-a",
+    repository: {
+      async claimOutbox() {
+        return [
+          {
+            scope,
+            status: "delivering",
+            effectId: "effect-a",
+            claim: {
+              workerId: "worker-a",
+              generation: 1,
+              leaseToken: "claim-a",
+            },
+          },
+        ];
+      },
+      async getOutboxClaimRemainingMs() {
+        elapsed += 10;
+        return 10;
+      },
+      async settleOutbox() {
+        assert.fail("an expired claim is left to be reclaimed");
+      },
+    },
+    processInbox: () => assert.fail("outbox only"),
+    deliverOutbox: () =>
+      assert.fail("the sample is stale by the time it arrives"),
+    onDiagnostic: (value) => diagnostics.push(value),
+  });
+  assert.deepEqual(await worker.runOutboxBatch(), {
+    claimed: 1,
+    completed: 0,
+    conflicted: 1,
+    failed: 0,
+  });
+  assert.equal(diagnostics[0].code, "claim_lost");
+});
+
+test("a legacy outbox adapter retains the conservative requested lease budget", async (t) => {
+  let elapsed = 0;
+  t.mock.method(performance, "now", () => elapsed);
+  const delivered = [];
+  const worker = createMeshDurableWorker({
+    scope,
+    workerId: "worker-a",
+    leaseDurationMs: 100,
+    repository: {
+      async claimOutbox() {
+        elapsed += 10;
+        return ["effect-a", "effect-b"].map((effectId) => ({
+          scope,
+          effectId,
+          status: "delivering",
+          claim: { workerId: "worker-a", generation: 1, leaseToken: effectId },
+        }));
+      },
+      async settleOutbox() {
+        return true;
+      },
+    },
+    processInbox: () => assert.fail("outbox only"),
+    deliverOutbox(outbox) {
+      delivered.push(outbox.effectId);
+      elapsed += 90;
+      return { disposition: "delivered" };
+    },
+  });
+  assert.deepEqual(await worker.runOutboxBatch(), {
+    claimed: 2,
+    completed: 1,
+    conflicted: 1,
+    failed: 0,
+  });
+  assert.deepEqual(delivered, ["effect-a"]);
+});

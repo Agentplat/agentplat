@@ -3,22 +3,14 @@
 Opt-in, provider-neutral contracts for locally governed delegation, work,
 budgets, revocation and protected effects.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/collective-control@next
+npm install --save-exact @agentplat/collective-control@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
-
-```sh
-pnpm add @agentplat/collective-control@next
-```
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The package composes existing AgentPlat boundaries without making remote
 references, Room approvals, Trust decisions or model output authoritative by

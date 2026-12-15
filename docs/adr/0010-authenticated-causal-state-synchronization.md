@@ -39,7 +39,8 @@ Catch-up has five phases:
 2. select an identical frontier attested by the configured threshold;
 3. request bounded chunks from those sources and import them with compare-and-
    set predecessor checks;
-4. replay imported records through the host's existing domain adapter;
+4. replay the unapplied prefix through the host's idempotent domain adapter
+   and persist its applied stream cursors;
 5. collect signed attestations for the reached frontier and persist a catch-up
    certificate.
 
@@ -49,6 +50,13 @@ require a stricter threshold but never fewer than two sources or the majority
 of current members. Certificates become stale immediately when membership
 epoch, configuration digest, target instance, synchronization domain, or local
 frontier changes.
+
+The readiness gate also requires that the applied cursors equal the
+certified frontier. A record append can survive a crash before or during
+replay. In that case, catch-up validates and replays the pending prefix
+before requesting attestations. Retried records retain their identities and
+the domain reducer deduplicates their effects. Membership rotation keeps
+the local applied checkpoint and requires fresh membership-bound evidence.
 
 The productive peer node accepts an optional readiness port. When configured,
 planning, bidding, execution, assignment confirmation, and recovery-election
@@ -70,8 +78,8 @@ predecessor has passed normal domain validation.
 5. Chunks contain at most 256 records and at most 1 MiB of canonical data.
 6. Import and frontier advancement are atomic. Partial chunks never advertise
    a frontier that was not durably committed.
-7. Restart resumes from the durable session cursor; it does not trust a caller-
-   supplied cursor.
+7. Restart derives transfer from stored stream heads and replay from the
+   durable applied cursors. The client does not trust caller-supplied cursors.
 8. A membership rotation invalidates unfinished sessions and prior readiness
    certificates for operational gating.
 9. No single peer can make another peer ready under the default policy.

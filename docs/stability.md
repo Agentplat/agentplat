@@ -1,10 +1,13 @@
 # Stability and maintenance
 
-Version 1.0.0 was the first coordinated stable release. The current latest release is [1.5.0](releases/1.5.0-distribution.md), with 70 packages sharing its version. This policy applies to published 1.x versions.
+Version 1.0.0 was the first coordinated stable release. This policy applies to
+published 1.x versions. See [release channels](release-channels.md) for the
+current stable cohort.
 
 ## Public compatibility contract
 
-The 70 packages published in 1.5.0 share one release version. The source catalog may evolve, but only packages admitted to the coordinated release form the npm compatibility surface.
+Each coordinated release publishes its packages at one shared version. The npm
+compatibility surface covers the packages admitted to that release.
 The supported API consists of their package.json export entry points, exported
 TypeScript contracts and documented behavior. Internal source paths, examples,
 research scripts and undocumented implementation details are outside that API.
@@ -45,3 +48,25 @@ runtime changes. Future retirement of the 1.x line will be announced explicitly.
 
 See [production deployment](production.md), [component maturity](component-maturity.md)
 and [release channels](release-channels.md).
+
+## Executable compatibility checks
+
+After building the workspace, run `corepack pnpm run verify:stable1-compatibility`.
+The check preserves the 1.0.0 reference and compares each recorded stable
+release surface with the current declarations. It compiles public TypeScript
+fixtures from those revisions against the current workspace packages with
+dependency declaration checking enabled. Append each verified release's source
+commit to the stable 1.x history in `scripts/stable1-release-history.mjs`. The
+surface check resolves re-exports within each release, distinguishes declared
+values from type-only names, and preserves browser entry points and import
+side-effect declarations. The pack check also compares those values with
+the exports imported from the tarballs. Compile-time fixtures protect specific
+signatures, including calls to `createCollective` through `@agentplat/framework`.
+
+Run `corepack pnpm run verify:model-consumer` and
+`corepack pnpm run verify:a2a-consumer` to check independent consumers installed
+from local tarballs. The model consumer executes the cache and Chrome adapter
+tests in Node and checks the browser declarations and bundle separately. Set
+`AGENTPLAT_CHROME_BIN` to run the bundle in Chrome with a synthetic Prompt API.
+The A2A consumer checks its PostgreSQL and optional entry point declarations
+with dependency checking enabled.

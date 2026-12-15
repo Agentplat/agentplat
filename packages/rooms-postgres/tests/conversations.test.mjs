@@ -59,8 +59,14 @@ test(
       await runMigrations(pool, { schema, createSchema: true });
       assert.equal(
         (await getMigrationStatus(pool, { schema })).currentVersion,
-        20,
+        21,
       );
+      await rollbackMigrations(pool, {
+        schema,
+        expectedCurrentVersion: 21,
+        confirm: rollbackConfirmation(schema, 21),
+        allowDataLoss: true,
+      });
       await rollbackMigrations(pool, {
         schema,
         expectedCurrentVersion: 20,

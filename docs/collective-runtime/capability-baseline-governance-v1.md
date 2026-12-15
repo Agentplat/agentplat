@@ -72,3 +72,21 @@ paths in `config/collective-capability-evidence-v1.json`.
 
 A stronger claim such as measured scale, operational security or production
 readiness requires the separate evidence in the program readiness checklist.
+The [external obligations assessment](../research/external-obligations-assessment.md)
+records the version, evidence and open obligations for a prospective pilot.
+
+The [behavior check mapping](../../config/collective-capability-behavior-checks-v1.json)
+binds each catalog entry to a scoped executable witness and a negative case.
+Build the workspace before running these checks.
+
+```sh
+node scripts/verify-collective-capability-evidence-catalog.mjs
+node scripts/verify-collective-capability-behavior.mjs
+```
+
+The second command requires the named tests to execute and pass. To rerun one
+mapping, pass its capability ID. Some witnesses assert both acceptance and a
+negative condition in the same test. The scope in each entry describes the
+behavior exercised. Route-level key rotation and distributed performance
+require additional qualification. The frozen catalog and signed attestation
+retain their original scope.

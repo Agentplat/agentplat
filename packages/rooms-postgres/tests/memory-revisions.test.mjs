@@ -5,6 +5,7 @@ import {
   runMigrations,
   getMigrationStatus,
   PostgresMemoryRevisionStoreV1,
+  PostgresKnowledgeBundleStore,
   createPostgresPool,
   runMemoryRevisionMigrations,
   getMemoryRevisionMigrationStatus,
@@ -15,6 +16,8 @@ import {
   memoryRevisionScenarios,
   memoryRevisionRaceScenarios,
 } from "../../../tests/helpers/memory-revision-scenarios.mjs";
+import { KnowledgeBundleRegistry } from "@agentplat/rooms";
+import { knowledgeCitationScenarios } from "../../../tests/helpers/knowledge-citation-scenarios.mjs";
 test("memory revision adapter construction performs no I/O", () => {
   new PostgresMemoryRevisionStoreV1(
     {
@@ -46,6 +49,9 @@ test(
       );
       const roomMigrationVersion = (await runMigrations(pool, { schema }))
         .currentVersion;
+      await knowledgeCitationScenarios(new KnowledgeBundleRegistry(
+        new PostgresKnowledgeBundleStore(pool, { schema }),
+      ));
       const record = await memoryRevisionScenarios(
         new PostgresMemoryRevisionStoreV1(pool, { schema }),
       );

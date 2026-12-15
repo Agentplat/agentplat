@@ -1,5 +1,6 @@
 import type { TenantContext } from "@agentplat/core";
-import type { ToolRegistry } from "./index.js";
+import { invocationTimeout } from "./invocation-signal.js";
+import type { ToolInvocationContext, ToolRegistry } from "./index.js";
 
 /** Verified owner and agent selected by the host at composition time. */
 export interface SourceReaderScope {
@@ -93,6 +94,7 @@ export class ScopedSourceReader {
   async read(
     context: TenantContext,
     address: SourceAddress,
+    controls: Pick<ToolInvocationContext, "signal" | "deadlineAtMs"> = {},
   ): Promise<SourceObservation> {
     const scope = this.#scope;
     if (
@@ -111,17 +113,25 @@ export class ScopedSourceReader {
       throw new Error("Invalid source address");
     }
     const request = Object.freeze({ sourceId, resourceId });
+    const timeout = invocationTimeout(this.#timeoutMs, controls.deadlineAtMs);
+    if (timeout === 0) throw new Error("Source read timed out");
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new Error("Source read timed out"));
-        controller.abort();
-      }, this.#timeoutMs);
+    const signal = controls.signal
+      ? AbortSignal.any([controls.signal, controller.signal])
+      : controller.signal;
+    signal.throwIfAborted();
+    const timer = setTimeout(
+      () => controller.abort(new Error("Source read timed out")),
+      timeout,
+    );
+    let onAbort: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
     });
     const observe = async (): Promise<SourceObservation> => {
       const grant = await this.#options.resolveGrant(scope, request);
-      controller.signal.throwIfAborted();
+      signal.throwIfAborted();
       if (
         !grant ||
         grant.scope.tenantId !== scope.tenantId ||
@@ -140,7 +150,7 @@ export class ScopedSourceReader {
           scope,
           address: request,
           target,
-          signal: controller.signal,
+          signal,
           maximumBytes: this.#maximumBytes,
         }));
       } catch {
@@ -169,9 +179,10 @@ export class ScopedSourceReader {
     };
 
     try {
-      return await Promise.race([observe(), deadline]);
+      return await Promise.race([observe(), cancelled]);
     } finally {
       clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort!);
     }
   }
 }
@@ -208,10 +219,14 @@ export async function registerSourceReadTool(
           return { ok: false, errorMessage: "Invalid source address" };
         }
         try {
-          const { text, provenance } = await reader.read(context.tenant, {
-            sourceId,
-            resourceId,
-          });
+          const { text, provenance } = await reader.read(
+            context.tenant,
+            {
+              sourceId,
+              resourceId,
+            },
+            context,
+          );
           return { ok: true, value: { text, provenance: { ...provenance } } };
         } catch {
           return { ok: false, errorMessage: "Source read failed" };

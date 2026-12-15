@@ -1,9 +1,15 @@
 import { AgentPlatError } from '@agentplat/core';
 import type { JsonObject } from '@agentplat/core';
+import {
+  parseModelSseJson,
+  readModelSse,
+  validateModelGenerationOptions,
+} from '@agentplat/model';
 import type {
   ModelAdapter,
   ModelAdapterCapabilities,
   ModelExecutionContext,
+  ModelFinishReason,
   ModelRequest,
   ModelResult,
   ModelStreamEvent,
@@ -15,7 +21,17 @@ export interface GeminiModelAdapterOptions {
   defaultModel?: string;
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
+  /** Reject unsupported generation options before issuing a request. */
+  strictOptions?: boolean;
 }
+const generationOptions = {
+  temperature: false,
+  maxOutputTokens: true,
+  stop: false,
+  responseFormat: ['text', 'json'],
+  metadata: false,
+} as const;
+
 /** Native Gemini GenerateContent adapter; no Google SDK dependency is required. */
 export class GeminiModelAdapter implements ModelAdapter {
   readonly id = 'gemini';
@@ -24,6 +40,7 @@ export class GeminiModelAdapter implements ModelAdapter {
     tools: false,
     structuredOutput: true,
     vision: false,
+    generationOptions,
   };
   private readonly fetchImplementation: typeof globalThis.fetch;
   private readonly baseURL: string;
@@ -42,10 +59,16 @@ export class GeminiModelAdapter implements ModelAdapter {
     request: ModelRequest,
     context: ModelExecutionContext
   ): Promise<ModelResult> {
-    return parse(
-      await this.json(await this.request(request, context, false)),
-      request.model ?? this.options.defaultModel
+    const payload = await this.json(
+      await this.request(request, context, false)
     );
+    const usage = parseUsage(object(payload.usageMetadata));
+    return {
+      model: request.model ?? this.options.defaultModel,
+      content: content(payload),
+      finishReason: readFinishReason(payload) ?? 'unknown',
+      ...(usage ? { usage } : {}),
+    };
   }
   async *stream(
     request: ModelRequest,
@@ -63,10 +86,10 @@ export class GeminiModelAdapter implements ModelAdapter {
         model: request.model ?? this.options.defaultModel,
       };
       let output = '';
-      let latest: JsonObject | undefined;
+      let finishReason: ModelFinishReason = 'unknown';
       let reportedUsage: JsonObject | undefined;
-      for await (const data of sse(response.body)) {
-        latest = data;
+      for await (const data of sse(response.body, context.signal)) {
+        finishReason = readFinishReason(data) ?? finishReason;
         const usage = object(data.usageMetadata);
         if (usage) reportedUsage = { ...reportedUsage, ...usage };
         const chunk = content(data);
@@ -75,13 +98,15 @@ export class GeminiModelAdapter implements ModelAdapter {
           yield { type: 'text_delta', content: chunk };
         }
       }
-      const parsed = parse(
-        { ...latest, ...(reportedUsage ? { usageMetadata: reportedUsage } : {}) },
-        request.model ?? this.options.defaultModel
-      );
+      const usage = parseUsage(reportedUsage);
       yield {
         type: 'completed',
-        result: { ...parsed, content: output || parsed.content },
+        result: {
+          model: request.model ?? this.options.defaultModel,
+          content: output,
+          finishReason,
+          ...(usage ? { usage } : {}),
+        },
       };
     } catch (error) {
       const errorMessage =
@@ -95,6 +120,14 @@ export class GeminiModelAdapter implements ModelAdapter {
     context: ModelExecutionContext,
     stream: boolean
   ): Promise<Response> {
+    context.signal?.throwIfAborted();
+    if (this.options.strictOptions) {
+      validateModelGenerationOptions(
+        request.options,
+        generationOptions,
+        'Gemini'
+      );
+    }
     const model = request.model ?? this.options.defaultModel;
     if (!model)
       throw new AgentPlatError(
@@ -120,6 +153,13 @@ export class GeminiModelAdapter implements ModelAdapter {
         parts: [{ text: plain(m.content) }],
       }));
     const endpoint = `${this.baseURL}/models/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
+    const { maxOutputTokens, responseFormat } = request.options ?? {};
+    const generationConfig = {
+      ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+      ...(responseFormat === 'json'
+        ? { responseMimeType: 'application/json' }
+        : {}),
+    };
     const response = await this.fetchImplementation(endpoint, {
       method: 'POST',
       headers: {
@@ -130,13 +170,7 @@ export class GeminiModelAdapter implements ModelAdapter {
       body: JSON.stringify({
         contents,
         ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-        ...(request.options?.maxOutputTokens
-          ? {
-              generationConfig: {
-                maxOutputTokens: request.options.maxOutputTokens,
-              },
-            }
-          : {}),
+        ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
       }),
       signal: context.signal,
     });
@@ -152,7 +186,15 @@ export class GeminiModelAdapter implements ModelAdapter {
     return response;
   }
   private async json(response: Response): Promise<JsonObject> {
-    return object(await response.json()) ?? {};
+    const payload = object(await response.json());
+    if (!payload || payload.error != null) {
+      throw new AgentPlatError(
+        'ADAPTER_ERROR',
+        'Gemini returned an invalid generation response',
+        { details: payload?.error }
+      );
+    }
+    return payload;
   }
 }
 
@@ -176,11 +218,12 @@ function plain(value: string | { type: string; text?: string }[]): string {
         .map((p) => p.text ?? '')
         .join('');
 }
-function content(payload: JsonObject): string {
+function firstCandidate(payload: JsonObject): JsonObject | undefined {
   const candidates = payload.candidates;
-  if (!Array.isArray(candidates)) return '';
-  const candidate = object(candidates[0]);
-  const value = object(candidate?.content);
+  return Array.isArray(candidates) ? object(candidates[0]) : undefined;
+}
+function content(payload: JsonObject): string {
+  const value = object(firstCandidate(payload)?.content);
   const parts = value?.parts;
   return Array.isArray(parts)
     ? parts
@@ -189,44 +232,93 @@ function content(payload: JsonObject): string {
         .join('')
     : '';
 }
-function parse(payload: JsonObject, model: string | undefined): ModelResult {
-  const usage = object(payload.usageMetadata);
+function readFinishReason(payload: JsonObject): ModelFinishReason | undefined {
+  const candidate = firstCandidate(payload);
+  if (!candidate) {
+    const blockReason = object(payload.promptFeedback)?.blockReason;
+    return typeof blockReason === 'string' &&
+      blockReason.length > 0 &&
+      blockReason !== 'BLOCK_REASON_UNSPECIFIED'
+      ? 'content_filter'
+      : undefined;
+  }
+  switch (candidate.finishReason) {
+    case 'STOP':
+      return 'stop';
+    case 'MAX_TOKENS':
+    case 'CONTINUATION':
+      return 'length';
+    case 'SAFETY':
+    case 'RECITATION':
+    case 'BLOCKLIST':
+    case 'PROHIBITED_CONTENT':
+    case 'SPII':
+    case 'IMAGE_SAFETY':
+    case 'IMAGE_PROHIBITED_CONTENT':
+    case 'IMAGE_RECITATION':
+    case 'ESCALATION':
+      return 'content_filter';
+    case 'MALFORMED_FUNCTION_CALL':
+    case 'UNEXPECTED_TOOL_CALL':
+    case 'TOO_MANY_TOOL_CALLS':
+    case 'MISSING_THOUGHT_SIGNATURE':
+    case 'MALFORMED_RESPONSE':
+      return 'error';
+    case undefined:
+    case null:
+    case '':
+    case 'FINISH_REASON_UNSPECIFIED':
+      return undefined;
+    default:
+      return 'unknown';
+  }
+}
+function parseUsage(usage: JsonObject | undefined): ModelUsage | undefined {
   const inputTokens = usage?.promptTokenCount;
   const outputTokens = usage?.candidatesTokenCount;
   const cached = usage?.cachedContentTokenCount;
-  const normalized: ModelUsage | undefined =
-    typeof inputTokens === 'number' || typeof outputTokens === 'number'
-      ? {
-          ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
-          ...(typeof outputTokens === 'number' ? { outputTokens } : {}),
-          ...(typeof cached === 'number' && Number.isSafeInteger(cached) && cached >= 0
-            ? { cachedInputTokens: cached }
-            : {}),
-          totalTokens:
-            (typeof inputTokens === 'number' ? inputTokens : 0) +
-            (typeof outputTokens === 'number' ? outputTokens : 0),
-        }
-      : undefined;
+  if (typeof inputTokens !== 'number' && typeof outputTokens !== 'number') {
+    return undefined;
+  }
   return {
-    model,
-    content: content(payload),
-    finishReason: 'stop',
-    ...(normalized ? { usage: normalized } : {}),
+    ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
+    ...(typeof outputTokens === 'number' ? { outputTokens } : {}),
+    ...(typeof cached === 'number' &&
+    Number.isSafeInteger(cached) &&
+    cached >= 0
+      ? { cachedInputTokens: cached }
+      : {}),
+    totalTokens:
+      (typeof inputTokens === 'number' ? inputTokens : 0) +
+      (typeof outputTokens === 'number' ? outputTokens : 0),
   };
 }
 async function* sse(
-  body: ReadableStream<Uint8Array>
+  body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal
 ): AsyncIterable<JsonObject> {
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? '';
-    for (const line of lines)
-      if (line.startsWith('data:')) {
-        const value = object(JSON.parse(line.slice(5).trim()));
-        if (value) yield value;
-      }
+  let terminated = false;
+  for await (const frame of readModelSse(body, signal)) {
+    const payload = parseModelSseJson(frame, 'Gemini');
+    const candidates = payload.candidates;
+    const candidate = Array.isArray(candidates)
+      ? object(candidates[0])
+      : undefined;
+    const reason = candidate?.finishReason;
+    const block = object(payload.promptFeedback)?.blockReason;
+    terminated ||=
+      (typeof reason === 'string' &&
+        reason !== '' &&
+        reason !== 'FINISH_REASON_UNSPECIFIED') ||
+      (typeof block === 'string' &&
+        block !== '' &&
+        block !== 'BLOCK_REASON_UNSPECIFIED');
+    yield payload;
+  }
+  if (!terminated) {
+    throw new AgentPlatError(
+      'ADAPTER_ERROR',
+      'Gemini stream ended before a finish or block reason'
+    );
   }
 }

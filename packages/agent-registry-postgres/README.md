@@ -12,10 +12,11 @@ migration for operator-controlled rollback.
 See `docs/interop/a2a-agent-registry.md`. Run `pnpm test` here; the real PostgreSQL
 cross-package test runs through repository command `pnpm test:a2a`.
 
-## Installation (developer preview)
+## Installation
 
 ```sh
-npm install @agentplat/agent-registry-postgres@next
+npm install --save-exact @agentplat/agent-registry-postgres@latest
 ```
 
-Keep all `@agentplat/*` dependencies on the same coordinated preview version.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.

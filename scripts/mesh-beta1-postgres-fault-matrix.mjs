@@ -28,7 +28,7 @@ import {
 const argumentsByName = parseArguments(process.argv.slice(2));
 const output = argumentsByName.get("--output");
 const candidateCommit = argumentsByName.get("--candidate-commit") ?? null;
-const currentMigrationVersion = 4;
+const currentMigrationVersion = 5;
 const schema = `mesh_fault_matrix_${randomBytes(8).toString("hex")}`;
 const legacySchema = `mesh_fault_legacy_${randomBytes(8).toString("hex")}`;
 const pools = [createPostgresPool({ max: 4 }), createPostgresPool({ max: 4 })];
@@ -357,10 +357,18 @@ try {
     (await getMigrationStatus(activePool, { schema })).currentVersion,
     currentMigrationVersion,
   );
-  const dependencyRollback = await rollbackMigrations(activePool, {
+  const repairRollback = await rollbackMigrations(activePool, {
     schema,
     expectedCurrentVersion: currentMigrationVersion,
     confirm: rollbackConfirmation(schema, currentMigrationVersion),
+    allowDataLoss: true,
+    verifiedBackup: true,
+  });
+  assert.equal(repairRollback.currentVersion, 4);
+  const dependencyRollback = await rollbackMigrations(activePool, {
+    schema,
+    expectedCurrentVersion: 4,
+    confirm: rollbackConfirmation(schema, 4),
     allowDataLoss: true,
     verifiedBackup: true,
   });

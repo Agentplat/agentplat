@@ -12,6 +12,7 @@ export interface ProcessDefinitionLimitsV1 {
   readonly maximumSignalBytes: number;
   readonly maximumRetainedSignals: number;
   readonly maximumTransitionsPerAdvance: number;
+  /** Receipt limit per run. One additional receipt is available for cancellation. */
   readonly maximumRetainedOperations: number;
   readonly maximumRunDurationMs: number;
   readonly maximumGateDurationMs: number;
@@ -323,6 +324,8 @@ export interface AdvanceProcessInputV1 extends DescribeProcessInputV1 {
   readonly idempotencyKey: string;
   readonly logicalTime: string;
   readonly maximumTransitions?: number;
+  /** Skip retaining this request identity when the run does not change. */
+  readonly retainNoProgress?: false;
 }
 
 export interface ProcessOperationResultV1 {
@@ -451,6 +454,18 @@ export interface WorkflowOperationRecordV1 {
   readonly idempotencyKey: string;
   readonly requestDigest: WorkflowDigestV1;
   readonly runId: string;
+  /** A bounded reservation exists and the operation can still be resumed. */
+  readonly pending?: true;
+}
+
+/** Serializable continuation for a single runnable process sweep and tenant scope. */
+export interface RunnableProcessCursorV1 {
+  readonly schemaVersion: 1;
+  readonly tenantScope: string | null;
+  readonly dueBy: string;
+  readonly priority: 0 | 1;
+  readonly tenantId: string;
+  readonly runId: string;
 }
 
 export interface WorkflowStoreV1 {
@@ -501,10 +516,25 @@ export interface WorkflowStoreV1 {
     readonly tenantId?: string;
     readonly limit: number;
   }): Promise<ProcessRunV1[]>;
+  /** Optional keyset scan, visiting due timers first and using stable identities within each priority. */
+  listRunnableProcessPage?(input: {
+    readonly tenantId?: string;
+    readonly limit: number;
+    readonly cursor?: RunnableProcessCursorV1;
+  }): Promise<{
+    readonly runs: readonly ProcessRunV1[];
+    readonly nextCursor: RunnableProcessCursorV1 | null;
+  }>;
   compareAndSetProcessRun(input: {
     readonly expectedRevision: number;
     readonly expectedStateDigest: WorkflowDigestV1;
     readonly run: ProcessRunV1;
+    /** Reject a draft if its append-only signal snapshot has changed. */
+    readonly expectedSignalCount?: number;
+    /** Complete this operation atomically with the run transition. */
+    readonly operation?: WorkflowOperationRecordV1;
+    /** Admit the operation at commit when it has no prior reservation. */
+    readonly operationLimit?: number;
   }): Promise<boolean>;
   getOperation(
     tenantId: string,
@@ -515,4 +545,23 @@ export interface WorkflowStoreV1 {
   countOperations(tenantId: string, runId: string): Promise<number>;
   appendSignal(signal: ProcessSignalV1): Promise<"created" | "replayed">;
   listSignals(tenantId: string, runId: string): Promise<ProcessSignalV1[]>;
+  /** Read the append-only signal count without loading signal payloads. */
+  countSignals?(tenantId: string, runId: string): Promise<number>;
+  /** Atomically create revision zero and its matching start receipt. */
+  createProcessRunWithStart?(
+    run: ProcessRunV1,
+    operation: WorkflowOperationRecordV1,
+  ): Promise<boolean>;
+  /**
+   * Reserve a bounded operation identity. When supplied, admit the signal in
+   * the same transaction, checking its retained count and immutable bytes.
+   */
+  reserveOperation?(
+    operation: WorkflowOperationRecordV1,
+    maximumRetainedOperations: number,
+    signal?: {
+      readonly value: ProcessSignalV1;
+      readonly maximumRetainedSignals: number;
+    },
+  ): Promise<"reserved" | "pending" | "replayed">;
 }

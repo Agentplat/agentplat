@@ -3,6 +3,7 @@ import type {
   CollectiveSyncAttestationPayloadV1,
   CollectiveSyncChunkPayloadV1,
   CollectiveSyncFrontierResponsePayloadV1,
+  CollectiveSyncFrontierV1,
   CollectiveSyncPayloadV1,
   CollectiveSyncReceiptAckPayloadV1,
   CollectiveSyncRecordResponsePayloadV1,
@@ -29,6 +30,7 @@ import {
   collectiveSyncChunkDigestV1,
   verifyCollectiveSyncFrontierV1,
 } from "./records.js";
+import { advanceCursors, sameCursors } from "./progress.js";
 
 export interface CollectiveSyncPeerOptionsV1 {
   readonly scope: CollectiveSyncScopeV1;
@@ -45,6 +47,7 @@ export interface CollectiveSyncPeerOptionsV1 {
 export class CollectiveSyncPeerV1 {
   readonly #ttl: number;
   readonly #maximumEnvelopeTtl: number;
+  readonly #advertisedFrontiers = new Map<string, CollectiveSyncFrontierV1>();
   constructor(readonly options: CollectiveSyncPeerOptionsV1) {
     if (
       !options?.scope ||
@@ -129,6 +132,12 @@ export class CollectiveSyncPeerV1 {
         syncDomain: payload.syncDomain,
         membership: binding,
       });
+      this.#advertisedFrontiers.delete(frontier.frontierDigest);
+      this.#advertisedFrontiers.set(frontier.frontierDigest, frontier);
+      if (this.#advertisedFrontiers.size > 32)
+        this.#advertisedFrontiers.delete(
+          this.#advertisedFrontiers.keys().next().value!,
+        );
       return Object.freeze<CollectiveSyncFrontierResponsePayloadV1>({
         type: "sync.frontier.response",
         requestMessageId: request.messageId,
@@ -141,25 +150,41 @@ export class CollectiveSyncPeerV1 {
       });
     }
     if (payload.type === "sync.chunk.request") {
-      const sourceFrontier = await this.options.repository.frontier({
-        syncDomain: payload.syncDomain,
-        membership: binding,
-      });
-      if (sourceFrontier.frontierDigest !== payload.targetFrontierDigest)
+      const sourceFrontier =
+        this.#advertisedFrontiers.get(payload.targetFrontierDigest) ??
+        (await this.options.repository.frontier({
+          syncDomain: payload.syncDomain,
+          membership: binding,
+        }));
+      if (
+        sourceFrontier.frontierDigest !== payload.targetFrontierDigest ||
+        sourceFrontier.syncDomain !== payload.syncDomain ||
+        sourceFrontier.membershipEpoch !== binding.epoch ||
+        sourceFrontier.membershipConfigurationDigest !==
+          binding.configurationDigest
+      )
         return null;
       const chunk = await this.options.repository.readAfter({
         syncDomain: payload.syncDomain,
         membership: binding,
         cursors: payload.cursors,
+        through: sourceFrontier.entries,
         maximumRecords: payload.maximumRecords,
         maximumBytes: payload.maximumBytes,
       });
+      const nextCursors = advanceCursors(
+        payload.cursors,
+        chunk.records,
+        sourceFrontier.entries,
+      );
+      const hasMore = !sameCursors(nextCursors, sourceFrontier.entries);
+      if (hasMore && chunk.records.length === 0) return null;
       const chunkDigest = await collectiveSyncChunkDigestV1({
         sessionId: payload.sessionId,
         sourceFrontierDigest: sourceFrontier.frontierDigest,
         records: chunk.records,
-        nextCursors: chunk.nextCursors,
-        hasMore: chunk.hasMore,
+        nextCursors,
+        hasMore,
       });
       return Object.freeze<CollectiveSyncChunkPayloadV1>({
         type: "sync.chunk",
@@ -170,8 +195,8 @@ export class CollectiveSyncPeerV1 {
         membershipConfigurationDigest: binding.configurationDigest,
         sourceFrontier,
         records: chunk.records,
-        nextCursors: chunk.nextCursors,
-        hasMore: chunk.hasMore,
+        nextCursors,
+        hasMore,
         chunkDigest,
         respondedAtLogicalMs: logicalTimeMs,
       });

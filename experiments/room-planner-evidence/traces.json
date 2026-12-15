@@ -1,0 +1,146 @@
+[
+  {
+    "variant": "legacy",
+    "caseId": "inventory-summary",
+    "configuration": {
+      "provider": "synthetic",
+      "policy": "fixture-only"
+    },
+    "criteria": [
+      "source-matches",
+      "review-version-matches"
+    ],
+    "events": [
+      {
+        "id": "start",
+        "kind": "started",
+        "atMs": 0
+      },
+      {
+        "id": "usage",
+        "kind": "usage",
+        "atMs": 1,
+        "costMicros": 1000,
+        "inputTokens": 10,
+        "outputTokens": 5
+      },
+      {
+        "id": "fact",
+        "kind": "criterion",
+        "atMs": 2,
+        "criterionId": "source-matches",
+        "verdict": "met",
+        "evidenceReference": "fixture:inventory-1"
+      },
+      {
+        "id": "review",
+        "kind": "criterion",
+        "atMs": 3,
+        "criterionId": "review-version-matches",
+        "verdict": "met",
+        "evidenceReference": "fixture:review-v2"
+      },
+      {
+        "id": "complete",
+        "kind": "completed",
+        "atMs": 4
+      }
+    ]
+  },
+  {
+    "variant": "selective",
+    "caseId": "inventory-summary",
+    "configuration": {
+      "provider": "synthetic",
+      "policy": "fixture-only"
+    },
+    "criteria": [
+      "source-matches",
+      "review-version-matches"
+    ],
+    "events": [
+      {
+        "id": "start",
+        "kind": "started",
+        "atMs": 0
+      },
+      {
+        "id": "usage",
+        "kind": "usage",
+        "atMs": 1,
+        "costMicros": 2000,
+        "inputTokens": 10,
+        "outputTokens": 5
+      },
+      {
+        "id": "fact",
+        "kind": "criterion",
+        "atMs": 2,
+        "criterionId": "source-matches",
+        "verdict": "met",
+        "evidenceReference": "fixture:inventory-1"
+      },
+      {
+        "id": "review",
+        "kind": "criterion",
+        "atMs": 3,
+        "criterionId": "review-version-matches",
+        "verdict": "unmet",
+        "evidenceReference": "fixture:review-v1-stale"
+      },
+      {
+        "id": "complete",
+        "kind": "completed",
+        "atMs": 5
+      }
+    ]
+  },
+  {
+    "variant": "planner",
+    "caseId": "inventory-summary",
+    "configuration": {
+      "provider": "synthetic",
+      "policy": "fixture-only"
+    },
+    "criteria": [
+      "source-matches",
+      "review-version-matches"
+    ],
+    "events": [
+      {
+        "id": "start",
+        "kind": "started",
+        "atMs": 0
+      },
+      {
+        "id": "usage",
+        "kind": "usage",
+        "atMs": 1,
+        "costMicros": 3000,
+        "inputTokens": 10,
+        "outputTokens": 5
+      },
+      {
+        "id": "fact",
+        "kind": "criterion",
+        "atMs": 2,
+        "criterionId": "source-matches",
+        "verdict": "met",
+        "evidenceReference": "fixture:inventory-1"
+      },
+      {
+        "id": "review",
+        "kind": "criterion",
+        "atMs": 3,
+        "criterionId": "review-version-matches",
+        "verdict": "met",
+        "evidenceReference": "fixture:review-v2"
+      },
+      {
+        "id": "complete",
+        "kind": "completed",
+        "atMs": 6
+      }
+    ]
+  }
+]

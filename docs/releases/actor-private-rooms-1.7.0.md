@@ -1,5 +1,8 @@
 # AgentPlat 1.7.0 coordinated release candidate
 
+> Historical preparation snapshot. See the [published 1.7.0 entry](../../CHANGELOG.md#170)
+> and the [stable distribution history](stable-history.json) for the release evidence.
+
 This cohort adds opt-in actor-private conversations and Room-shared artifacts.
 All 70 public packages move together to 1.7.0; unrelated uncommitted source work
 is excluded. The release branch starts from the previously published 1.6.0 main.

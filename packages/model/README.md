@@ -2,18 +2,14 @@
 
 Provider-neutral contracts for direct model generation and streaming.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/model@next
+npm install --save-exact @agentplat/model@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 Use this layer for simple chat or text-generation providers. It intentionally
 does not own an agent loop, tool execution, approvals, handoffs, persistence or

@@ -42,8 +42,19 @@ export type HubMessage =
   | { type: "registered" }
   | { type: "ping" }
   | { type: "task"; task: RunnerTask };
+
+/** Sent only to clients that advertise cancellation support when registering. */
+export interface HubCancellationMessage {
+  type: "cancel";
+  taskId: string;
+  leaseId: string;
+}
 export type RunnerMessage =
-  | { type: "register"; runner: RunnerRegistration }
+  | {
+      type: "register";
+      runner: RunnerRegistration;
+      supportsCancellation?: boolean;
+    }
   | { type: "pong" }
   | {
       type: "completed" | "failed";

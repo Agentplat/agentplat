@@ -1,0 +1,21 @@
+groups:
+  - name: rooms-api
+    rules:
+      - alert: RoomsReadyInboxBacklog
+        expr: rooms_ready_inbox_age_seconds{job="agentplat-rooms-api"} > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A discovered ready Room inbox is older than 60 seconds
+          runbook: "https://github.com/Agentplat/agentplat/blob/main/examples/rooms-api/observability/README.md#ready-inbox-backlog"
+      - alert: RoomsWorkerTelemetryMissing
+        expr: |
+          (time() - rooms_worker_last_poll_timestamp_seconds{job="agentplat-rooms-api"} > 30)
+          or absent(rooms_worker_last_poll_timestamp_seconds{job="agentplat-rooms-api"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: The Rooms worker poll heartbeat is stale or absent
+          runbook: "https://github.com/Agentplat/agentplat/blob/main/examples/rooms-api/observability/README.md#worker-telemetry-gap"

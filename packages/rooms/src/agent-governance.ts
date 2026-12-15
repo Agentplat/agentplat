@@ -5,6 +5,7 @@ import {
 import type { AgentExecutionLimitRuleV1 } from "./agent-execution.js";
 import { AgentPlatError } from "@agentplat/core";
 import type { JsonValue } from "@agentplat/core";
+import { governanceDigestV1 } from "./agent-governance-digest.js";
 import type { AgentDefinitionRegistry } from "./agent-registry.js";
 import { resolveAgentInteractionBindingV1 } from "./agent-interaction.js";
 
@@ -734,18 +735,5 @@ function replay(op: AgentGovernanceOperationV1, digest: string) {
   if (op.requestDigest !== digest) conflict();
   return clone(op.result);
 }
-export async function governanceDigestV1(value: JsonValue): Promise<string> {
-  const canonical = (v: JsonValue): string =>
-    v === null || typeof v !== "object"
-      ? JSON.stringify(v)
-      : Array.isArray(v)
-        ? `[${v.map(canonical).join(",")}]`
-        : `{${Object.keys(v)
-            .sort()
-            .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`)
-            .join(",")}}`;
-  const bytes = new TextEncoder().encode(
-    `agent-governance-v1\u0000${canonical(value)}`,
-  );
-  return `sha256:${[...new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-}
+
+export { governanceDigestV1 } from "./agent-governance-digest.js";

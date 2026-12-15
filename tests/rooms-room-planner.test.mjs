@@ -1125,3 +1125,355 @@ test("unresolved recovery polls retain reservations without appending state hist
   assert.equal((await f.planner.get(scope)).operations[0].status, "completed");
   assert.ok(writes > 0);
 });
+
+test("outbox failure preserves destination order while other work advances", async () => {
+  const attempts = [];
+  const receipts = new Set();
+  let down = true;
+  const f = fixture({
+    notificationRecipientKey: (_, note) => note.participantId,
+    deliver: async (_, note) => {
+      attempts.push(note.id);
+      // Model a destination that committed the first send but lost its receipt.
+      receipts.add(note.id);
+      if (down && note.id === "a1") throw Error("Destination unavailable");
+    },
+  });
+  await f.init();
+  const seeded = await f.store.load(scope);
+  seeded.notifications.push(
+    { id: "a1", participantId: "a", content: "First", delivered: false },
+    { id: "a2", participantId: "a", content: "Second", delivered: false },
+    { id: "b1", participantId: "b", content: "Other", delivered: false },
+  );
+  await f.store.compareAndSet(seeded.revision++, seeded);
+  await f.message("pending");
+  const state = await f.planner.runOnce(scope);
+  assert.deepEqual(attempts, ["a1", "b1"]);
+  assert.ok(state.decisions.some((decision) => decision.eventId === "pending"));
+  assert.equal(state.notifications[0].deliveryRetry.failures, 1);
+
+  const restarted = createAgentRoomPlanner(f.ports);
+  await restarted.runOnce(scope);
+  assert.equal(attempts.filter((id) => id === "a1").length, 1);
+  assert.ok(!attempts.includes("a2"));
+  f.advance(1_000);
+  await restarted.runOnce(scope);
+  assert.equal(
+    (await restarted.get(scope)).notifications[0].deliveryRetry.failures,
+    2,
+  );
+
+  down = false;
+  f.advance(2_000);
+  await restarted.runOnce(scope);
+  await restarted.runOnce(scope);
+  assert.deepEqual(
+    attempts.filter((id) => id.startsWith("a")),
+    ["a1", "a1", "a1", "a2"],
+  );
+  assert.equal(attempts.filter((id) => id === "b1").length, 1);
+  assert.deepEqual(
+    [...receipts].filter((id) => /^[ab]\d$/.test(id)),
+    ["a1", "b1", "a2"],
+  );
+  assert.ok((await restarted.get(scope)).notifications[0].delivered);
+});
+
+test("competing workers accept distinct events without exhausting CAS retries", async (t) => {
+  const f = fixture();
+  await f.init();
+  let collisions = 0;
+  const compareAndSet = f.store.compareAndSet.bind(f.store);
+  f.store.compareAndSet = async (...args) => {
+    const saved = await compareAndSet(...args);
+    if (!saved) collisions++;
+    return saved;
+  };
+  const ids = Array.from({ length: 24 }, (_, index) => `event-${index}`);
+  const results = await Promise.allSettled(ids.map((id) => f.message(id)));
+  t.diagnostic(
+    `${collisions} failed CAS writes across ${ids.length} operations`,
+  );
+  assert.ok(collisions > 0);
+  assert.ok(collisions < (ids.length * (ids.length - 1)) / 2);
+  assert.deepEqual(
+    results.filter((r) => r.status === "rejected"),
+    [],
+  );
+  assert.deepEqual(
+    (await f.planner.get(scope)).events.map(({ id }) => id).sort(),
+    ids.sort(),
+  );
+});
+
+test("idle Planner passes visit each historic operation only once per index", async (t) => {
+  for (const size of [100, 200, 400, 800, 1_600, 3_200]) {
+    const f = fixture();
+    await f.init(100_000);
+    const state = await f.store.load(scope);
+    let reads = 0;
+    let eventIdReads = 0;
+    let operationIdReads = 0;
+    for (let index = 0; index < size; index++) {
+      const eventId = `event-${index}`;
+      const targetParticipantIds = index % 2 === 0 ? ["agent"] : undefined;
+      state.events.push({
+        id: eventId,
+        kind: "message",
+        actorId: "human",
+        content: "Synthetic work",
+        targetParticipantIds,
+      });
+      state.operations.push({
+        get id() {
+          operationIdReads++;
+          return targetParticipantIds
+            ? `direct:${eventId}:agent`
+            : `reason:${eventId}:attempt:1`;
+        },
+        get eventId() {
+          eventIdReads++;
+          return eventId;
+        },
+        kind: targetParticipantIds ? "direct" : "reason",
+        status: "completed",
+        startedAt: "2026-10-15T00:00:00.000Z",
+        expiresAt: "2026-10-15T00:05:00.000Z",
+        reservedMicros: 10,
+        usage,
+      });
+    }
+    f.store.load = async () => {
+      reads++;
+      return state;
+    };
+    f.store.compareAndSet = async () => assert.fail("Idle pass wrote history");
+    assert.strictEqual(await f.planner.runOnce(scope), state);
+    t.diagnostic(
+      `${size} events, ${reads} loads, ${eventIdReads} event ID reads, ${operationIdReads} operation ID reads`,
+    );
+    assert.equal(eventIdReads, size);
+    assert.equal(operationIdReads, size);
+    assert.equal(reads, 1);
+  }
+});
+
+test("budget waits and identical replays leave Planner history unchanged", async () => {
+  const f = fixture();
+  await f.init(1);
+  await f.message("pending");
+  await f.planner.runOnce(scope);
+  const before = await f.planner.runOnce(scope);
+  assert.equal(before.notifications.length, 1);
+  assert.equal(before.notifications[0].delivered, true);
+  assert.deepEqual(roomPlannerBudget(before), {
+    spentMicros: 0,
+    reservedMicros: 0,
+    availableMicros: 1,
+  });
+  const compareAndSet = f.store.compareAndSet.bind(f.store);
+  let writes = 0;
+  f.store.compareAndSet = async (...args) => {
+    writes++;
+    return compareAndSet(...args);
+  };
+  for (let tick = 0; tick < 3; tick++)
+    assert.deepEqual(await f.planner.runOnce(scope), before);
+  assert.deepEqual(await f.planner.acceptEvent(scope, "pending"), before);
+  assert.deepEqual(
+    await f.planner.configure(scope, { mode: "execute", budgetLimitMicros: 1 }),
+    before,
+  );
+  assert.equal(writes, 0);
+  f.events.get("pending").content = "Different request";
+  await assert.rejects(
+    f.planner.acceptEvent(scope, "pending"),
+    /identity reused/,
+  );
+  assert.equal(writes, 0);
+  await f.planner.configure(scope, { mode: "execute", budgetLimitMicros: 100 });
+  const resumed = await f.planner.runOnce(scope);
+  assert.equal(resumed.decisions[0].eventId, "pending");
+  assert.equal(resumed.objectives[0].controlRevision, 0);
+  assert.equal(roomPlannerBudget(resumed).spentMicros, 4);
+  assert.equal(
+    resumed.notifications.filter((note) => note.id === "budget:1").length,
+    1,
+  );
+});
+
+test("equal high priorities rotate for 100 rounds ahead of ready lower-priority work", async () => {
+  const f = fixture();
+  await f.planner.configure(scope, {
+    mode: "execute",
+    budgetLimitMicros: 10_000,
+    concurrency: 1,
+  });
+  for (const version of [1, 2]) {
+    const state = await f.store.load(scope);
+    for (const [id, priority] of [
+      ["a", 10],
+      ["b", 10],
+      ["c", 1],
+    ]) {
+      const { title, tasks, criteria, constraints } = f.plan(id);
+      let objective = state.objectives.find((item) => item.id === id);
+      if (!objective) {
+        objective = {
+          id,
+          title,
+          criteria,
+          constraints,
+          priority,
+          revision: 0,
+          controlRevision: 0,
+          status: "active",
+          originalRequest: title,
+          plans: [],
+          corrections: [],
+          noProgressCycles: 0,
+        };
+        state.objectives.push(objective);
+      } else {
+        objective.revision++;
+        objective.controlRevision++;
+      }
+      const planId = `${id}:v${version}`;
+      objective.plans.push({
+        id: planId,
+        version,
+        predecessorId: objective.activePlanId,
+        sourceEventId: `request-${version}`,
+        tasks: Array.from({ length: 32 }, (_, index) => ({
+          ...tasks[0],
+          id: `task-${version}-${index}`,
+        })),
+      });
+      objective.activePlanId = planId;
+    }
+    assert.ok(await f.store.compareAndSet(state.revision++, state));
+    for (let round = 0; round < 50; round++) {
+      const planner = createAgentRoomPlanner(f.ports);
+      const before = f.calls.length;
+      await planner.runOnce(scope);
+      assert.equal(f.calls.length, before + 1);
+      assert.equal(f.calls.at(-1).objective, round % 2 === 0 ? "a" : "b");
+    }
+  }
+  const state = await f.planner.get(scope);
+  assert.deepEqual(
+    state.objectives.map((o) => [o.id, o.priority, o.controlRevision]),
+    [
+      ["a", 10, 1],
+      ["b", 10, 1],
+      ["c", 1, 1],
+    ],
+  );
+  assert.equal(state.operations.filter((op) => op.kind === "task").length, 100);
+  assert.equal(roomPlannerBudget(state).reservedMicros, 0);
+  for (const objective of state.objectives.slice(0, 2))
+    await f.planner.intervene(scope, {
+      objectiveId: objective.id,
+      action: "pause",
+      expectedRevision: objective.revision,
+    });
+  await f.planner.runOnce(scope);
+  assert.equal(f.calls.at(-1).objective, "c");
+});
+
+test("Planner recovery preserves the paused fence, reservations and effect order", async () => {
+  const effects = [];
+  const f = fixture();
+  const execute = f.ports.execute;
+  const verify = f.ports.verify;
+  const deliver = f.ports.deliver;
+  let release;
+  let started;
+  let proof;
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  f.ports.execute = async (scope, task, objective) => {
+    effects.push(`execute:${objective.id}`);
+    const result = await execute(scope, task, objective);
+    if (objective.id !== "paused") return result;
+    proof = result;
+    started();
+    await hold;
+    throw Error("Outcome unknown");
+  };
+  f.ports.verify = async (scope, objective) => {
+    effects.push(`verify:${objective.id}`);
+    return verify(scope, objective);
+  };
+  f.ports.deliver = async (scope, note) => {
+    effects.push(`deliver:${note.content}`);
+    await deliver(scope, note);
+  };
+  f.ports.reconcile = async (_, operation) => {
+    effects.push(`reconcile:${operation.objectiveId}`);
+    return proof;
+  };
+  f.ports.cancel = async (_, operation) => {
+    effects.push(`cancel:${operation.objectiveId}`);
+  };
+
+  await f.planner.configure(scope, {
+    mode: "execute",
+    budgetLimitMicros: 100,
+    concurrency: 1,
+  });
+  await f.message("paused");
+  const pass = f.planner.runOnce(scope);
+  await entered;
+  const restarted = createAgentRoomPlanner(f.ports);
+  const inFlight = await restarted.runOnce(scope);
+  assert.deepEqual(effects, ["execute:paused", "deliver:Working on paused"]);
+  assert.equal(roomPlannerBudget(inFlight).reservedMicros, 10);
+  const paused = await restarted.intervene(scope, {
+    objectiveId: "paused",
+    action: "pause",
+    expectedRevision: 0,
+  });
+  assert.equal(paused.objectives[0].controlRevision, 1);
+  release();
+  assert.equal((await pass).operations.at(-1).status, "uncertain");
+
+  const recovered = await restarted.runOnce(scope);
+  assert.equal(recovered.objectives[0].status, "paused");
+  assert.equal(recovered.objectives[0].controlRevision, 1);
+  assert.equal(recovered.operations.at(-1).status, "rejected");
+  assert.deepEqual(roomPlannerBudget(recovered), {
+    spentMicros: 4,
+    reservedMicros: 0,
+    availableMicros: 96,
+  });
+  await f.message("reviewed");
+  for (let tick = 0; tick < 3; tick++) await restarted.runOnce(scope);
+  const reviewed = await restarted.get(scope);
+  assert.equal(reviewed.objectives[1].status, "completed");
+  assert.deepEqual(effects, [
+    "execute:paused",
+    "deliver:Working on paused",
+    "cancel:paused",
+    "reconcile:paused",
+    "execute:reviewed",
+    "deliver:Working on reviewed",
+    "verify:reviewed",
+    "deliver:Progress recorded",
+    "deliver:Completed: reviewed",
+  ]);
+  assert.deepEqual(
+    reviewed.decisions.map((decision) => decision.disposition),
+    ["applied", "applied", "applied"],
+  );
+  assert.deepEqual(roomPlannerBudget(reviewed), {
+    spentMicros: 12,
+    reservedMicros: 0,
+    availableMicros: 88,
+  });
+});

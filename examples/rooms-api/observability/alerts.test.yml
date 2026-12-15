@@ -1,0 +1,63 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'rooms_ready_inbox_age_seconds{job="agentplat-rooms-api"}'
+        values: '75 75 75 75 75 75 0 0 0'
+      - series: 'rooms_worker_last_poll_timestamp_seconds{job="agentplat-rooms-api"}'
+        values: '0 60 120 180 240 300 360 stale _'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RoomsReadyInboxBacklog
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RoomsReadyInboxBacklog
+        exp_alerts:
+          - exp_labels:
+              job: agentplat-rooms-api
+              severity: warning
+            exp_annotations:
+              summary: A discovered ready Room inbox is older than 60 seconds
+              runbook: "https://github.com/Agentplat/agentplat/blob/main/examples/rooms-api/observability/README.md#ready-inbox-backlog"
+      - eval_time: 6m
+        alertname: RoomsReadyInboxBacklog
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'rooms_worker_last_poll_timestamp_seconds{job="agentplat-rooms-api"}'
+        values: '0 stale _ _ 240 300'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoomsWorkerTelemetryMissing
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: RoomsWorkerTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              job: agentplat-rooms-api
+              severity: warning
+            exp_annotations:
+              summary: The Rooms worker poll heartbeat is stale or absent
+              runbook: "https://github.com/Agentplat/agentplat/blob/main/examples/rooms-api/observability/README.md#worker-telemetry-gap"
+      - eval_time: 4m
+        alertname: RoomsWorkerTelemetryMissing
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'rooms_worker_last_poll_timestamp_seconds{job="agentplat-rooms-api"}'
+        values: '0 0 0 0 240'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: RoomsWorkerTelemetryMissing
+        exp_alerts:
+          - exp_labels:
+              job: agentplat-rooms-api
+              severity: warning
+            exp_annotations:
+              summary: The Rooms worker poll heartbeat is stale or absent
+              runbook: "https://github.com/Agentplat/agentplat/blob/main/examples/rooms-api/observability/README.md#worker-telemetry-gap"
+      - eval_time: 4m
+        alertname: RoomsWorkerTelemetryMissing
+        exp_alerts: []

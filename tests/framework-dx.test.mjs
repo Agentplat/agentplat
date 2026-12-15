@@ -146,15 +146,20 @@ test('ConfiguredAgent adds a mock platform and applies speaker platform override
     provider: 'ollama',
     model: 'llama3.2',
     instructions: 'Be concise.',
-    fetch: async () =>
-      Response.json({
-        choices: [
-          {
-            message: { role: 'assistant', content: 'Live response.' },
-            finish_reason: 'stop',
-          },
-        ],
-      }),
+    fetch: async (_input, { body }) =>
+      JSON.parse(body).stream
+        ? new Response(
+            'data: {"choices":[{"delta":{"content":"Live response."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { headers: { 'Content-Type': 'text/event-stream' } }
+          )
+        : Response.json({
+            choices: [
+              {
+                message: { role: 'assistant', content: 'Live response.' },
+                finish_reason: 'stop',
+              },
+            ],
+          }),
   }).withPlatform('mock', {
     provider: new MockAgentProvider({
       responsesByAgent: { b: ['Mock response.'] },
@@ -171,6 +176,7 @@ test('ConfiguredAgent adds a mock platform and applies speaker platform override
   });
   const result = await session.run({ input: 'Discuss.' });
   assert.equal(result.turnsCompleted, 2);
+  assert.equal(result.history[0].content, 'Live response.');
   assert.equal(result.history[1].content, 'Mock response.');
 });
 
@@ -305,6 +311,7 @@ test('OpenAI-compatible streaming normalizes SSE text chunks', async () => {
     'data: {"id":"chatcmpl-a","model":"test-model","choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}',
     '',
     'data: [DONE]',
+    '',
     '',
   ].join('\n');
   const adapter = new OpenAICompatibleModelAdapter({

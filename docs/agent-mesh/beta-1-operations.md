@@ -63,3 +63,43 @@ Compatibility and correctness checks are normative. Benchmark measurements
 record their Node, PostgreSQL, operating-system, CPU, memory, sample,
 concurrency and percentile context. They are diagnostic measurements for one
 candidate and must not be presented as universal service-level objectives.
+
+## Adapter benchmark reproduction
+
+Run against a disposable PostgreSQL database. The smoke command exercises the
+same workload sequence with reduced samples and the declared parallelism.
+
+```sh
+pnpm run benchmark:mesh-adapters --smoke --output mesh-smoke.json
+```
+
+For the standard diagnostic, omit `--smoke`. Supply a new output path for each
+run. Local reports give the checkout SHA and record whether the checkout was
+dirty, including untracked source. In GitHub Actions the checkout must be clean
+and match the CI SHA. The report gives the Mesh package versions, protocol name
+and wire versions, benchmark profile digest and sanitized runtime environment.
+A dirty report describes a development run based on the named commit.
+
+The report records peak in-flight operations per batch and verifies the
+configured concurrency against the measured phase. Cryptographic
+operations can overlap through the asynchronous crypto API. Synchronous
+parsing and the ordered PostgreSQL snapshot transition run at concurrency one.
+The measurement separates warmup from the measured summaries. It reports successful operation
+latency in milliseconds, completed batch time in milliseconds and successful
+operations per second over measured batches,
+including time spent in a failed batch. Operation and batch percentiles use
+nearest rank over unrounded durations. Compare like workloads and sample counts.
+Even 128 batch samples give a p99 based on the last two observations. Use these
+measurements as diagnostics of the observed environment.
+
+A workload failure stops admission, drains in-flight work and writes a partial
+report with the workload, phase, sample index and sanitized reason. The process
+exits with a failure status. Exercise that path with
+`--smoke --inject-failure --output mesh-smoke-failed.json`. The report needs a
+writable destination and a process that can finish handling the failure.
+
+For the historical Beta 1 candidate, see the [archived report](beta-1-benchmark-report.json).
+For later versions, open CI for the tested commit associated with the version
+and retrieve the `mesh-adapter-benchmark-<sha>-<attempt>` run artifact while it
+is retained. Compare the artifact's package versions and CI SHA to the release
+record. The artifact describes the checkout build exercised by CI.

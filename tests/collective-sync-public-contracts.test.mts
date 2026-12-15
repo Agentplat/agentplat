@@ -7,6 +7,7 @@ import {
   InMemoryCollectiveSyncTransportV1,
   createCollectiveSyncRecordV1,
   handleCollectiveSyncHttpRequestV1,
+  type CollectiveSyncCursorV1,
   type CollectiveSyncDomainAdapterV1,
   type CollectiveSyncMembershipV1,
 } from "@agentplat/collective-sync";
@@ -40,6 +41,10 @@ declare const pool: ConstructorParameters<
 declare const request: Request;
 declare const adapter: CollectiveSyncDomainAdapterV1;
 declare const membership: CollectiveSyncMembershipV1;
+declare const binding: NonNullable<
+  Awaited<ReturnType<CollectiveSyncMembershipV1["currentBinding"]>>
+>;
+declare const through: readonly CollectiveSyncCursorV1[];
 declare const recoveredState: CollectivePeerNodeStoredStateV1["runtime"];
 
 const repository = new InMemoryCollectiveSyncRepositoryV1(scope);
@@ -60,6 +65,14 @@ void repository.readRecord({
   syncDomain: "mission.1",
   streamId: "stream.1",
   sequence: 1,
+});
+void repository.readAfter({
+  syncDomain: "mission.1",
+  membership: binding,
+  cursors: [],
+  through,
+  maximumRecords: 128,
+  maximumBytes: 512_000,
 });
 const readiness = new CollectiveSyncReadinessGateV1(readinessOptions);
 const operational = new CollectiveSyncOperationalGateV1<

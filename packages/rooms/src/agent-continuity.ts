@@ -1,10 +1,10 @@
 import { AgentPlatError } from "@agentplat/core";
 import type { JsonValue } from "@agentplat/core";
-import {
-  governanceDigestV1,
-  type AgentGovernanceHeadV1,
-  type AgentGovernanceStoreV1,
-  type AgentGovernancePrincipalV1,
+import { governanceDigestV1 } from "./agent-governance-digest.js";
+import type {
+  AgentGovernanceHeadV1,
+  AgentGovernanceStoreV1,
+  AgentGovernancePrincipalV1,
 } from "./agent-governance.js";
 import {
   agentPurposeWorkFenceMatchesV1,

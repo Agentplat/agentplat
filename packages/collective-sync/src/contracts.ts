@@ -238,6 +238,7 @@ export interface CollectiveSyncSessionV1 {
   readonly targetFrontier: CollectiveSyncFrontierV1 | null;
   readonly sourcePeerIds: readonly string[];
   readonly cursors: readonly CollectiveSyncCursorV1[];
+  /** Digests accepted in the most recent imported chunk of the current catch-up attempt. */
   readonly importedRecordDigests: readonly string[];
   readonly status: CollectiveSyncSessionStatusV1;
   readonly certificateId: string | null;
@@ -273,13 +274,22 @@ export interface CollectiveSyncRepositoryV1 {
     readonly cursors: readonly CollectiveSyncCursorV1[];
     readonly maximumRecords: number;
     readonly maximumBytes: number;
+    /** Inclusive stream limits for a previously stored prefix. Omitted streams are excluded. */
+    readonly through?: readonly CollectiveSyncCursorV1[];
   }): Promise<CollectiveSyncChunkReadV1>;
   readRecord(input: {
     readonly syncDomain: string;
     readonly streamId: string;
     readonly sequence: number;
   }): Promise<CollectiveSyncRecordV1 | undefined>;
-  saveSession(session: CollectiveSyncSessionV1): Promise<void>;
+  /**
+   * Save a session. An explicit expected revision enables compare-and-set.
+   * Use null to require a new session.
+   */
+  saveSession(
+    session: CollectiveSyncSessionV1,
+    expectedUpdatedAtLogicalMs?: number | null,
+  ): Promise<void>;
   loadSession(sessionId: string): Promise<CollectiveSyncSessionV1 | undefined>;
   saveReceipt(
     receipt: SignedCollectiveSyncEnvelopeV1<CollectiveSyncReceiptPayloadV1>,
@@ -298,8 +308,9 @@ export interface CollectiveSyncDomainAdapterV1 {
   validate(record: CollectiveSyncRecordV1): Promise<boolean>;
   /**
    * Replay a committed contiguous batch through the domain's existing reducer.
-   * A crash may repeat a committed batch, so normal reducer idempotence must be
-   * preserved rather than replaced with a synchronization-only mutation path.
+   * Resolve only after the domain effects are durable. A crash or concurrent
+   * recovery may repeat a partially or fully applied batch. The normal reducer
+   * must deduplicate each record and its effects by durable record identity.
    */
   replay(records: readonly CollectiveSyncRecordV1[]): Promise<void>;
 }

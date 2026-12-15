@@ -1,6 +1,15 @@
 # @agentplat/runner-hub
 
-Generic tenant-scoped Edge Runner Hub and Distributed Task Dispatcher. The Hub owns external worker sessions and task delivery; it does not replace Agent Mesh coordination, Room approvals, or grant action authority. Applications authorize task creation and execution. This is a source capability with bounded local integration tests, not production-scale validation or a published package claim.
+Generic tenant-scoped Edge Runner Hub and Distributed Task Dispatcher. The Hub owns external worker sessions and task delivery; it does not replace Agent Mesh coordination, Room approvals, or grant action authority. Applications authorize task creation and execution. The Hub has bounded local integration evidence.
+
+## Installation
+
+```sh
+npm install --save-exact @agentplat/runner-hub@latest
+```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ## Connect to the existing HTTP server
 
@@ -33,7 +42,13 @@ const hub = new RunnerHub(server, service, {
 
 The authenticator callbacks are required, and must bind credentials to tenants. The REST adapter mounts `POST /api/runner-tasks`, `GET /api/runner-tasks/:id` and `GET /api/runners`. The tenant comes exclusively from the REST authenticator; body tenant fields cannot override it. Fetch task status with polling. Listing returns persisted online/offline runners. Do not mount these routes behind development-only trusted headers on a publicly accessible server.
 
-Create body: `{ "action": "execute", "payload": {}, "requiredCapabilities": ["browser"], "timeoutSeconds": 60, "maxRetries": 3 }`. API responses use `{ "data": ... }`, with lowercase persisted states `pending`, `leased`, `completed`, `failed`, `cancelled`. There is no cancellation endpoint in this version.
+Create body: `{ "action": "execute", "payload": {}, "requiredCapabilities": ["browser"], "timeoutSeconds": 60, "maxRetries": 3 }`. API responses use `{ "data": ... }`, with lowercase persisted states `pending`, `leased`, `completed`, `failed`, `cancelled`. To enable `POST /api/runner-tasks/:id/cancel`, supply
+`authorizeCancellation(request, tenant, taskId)` to `createRunnerRoutes`.
+The callback runs after tenant authentication. Pending and leased tasks become
+`cancelled`; repeated cancellation returns the same state. A completed or failed
+receipt that wins the race is returned with HTTP 409. If cancellation wins on a
+leased task, later receipts are fenced and the task records an unknown execution
+outcome. The application owns reconciliation of external effects.
 
 ## Wire protocol and persistence
 
@@ -41,11 +56,18 @@ WebSocket path `/ws/runners`; handshake takes `X-Tenant-ID` and `x-agentplat-key
 
 Task delivery: `{ "type": "task", "task": { ... } }`, including `id`, `leaseId`, `leaseExpiresAt`, `action` and `payload`. Receipts: `{ "type": "completed", "taskId": "...", "leaseId": "...", "result": {} }` or `{ "type": "failed", "taskId": "...", "leaseId": "...", "error": "..." }`. Session, tenant, runner, lease token and database expiration fence all receipts. An acknowledged handler error is terminal; disconnection/timeout increases retries and returns to pending, becoming failed when retries reaches maxRetries.
 
-Native WebSocket ping plus application `{ "type": "ping" }` runs every 20s; clients answer `{ "type": "pong" }`. Unresponsive sockets terminate on the next heartbeat cycle. Persisted runner heartbeats expire after 60s, allowing recovery after a Hub process crash. Reaping and pending dispatch run every 5s by default. `hub.tick()` triggers an immediate pass if needed. Expired leases remain locally occupied until the worker sends a receipt or disconnects, so a hung handler cannot consume a retry on that same busy worker. Claims lock the runner to enforce shared concurrency and use `FOR UPDATE SKIP LOCKED` to prevent duplicate task claims across dispatchers. Database time owns leases. A crashed Hub's connections recover after heartbeat expiry; multiple Hubs must share the same database/schema.
+Native WebSocket ping plus application `{ "type": "ping" }` runs every 20s; clients answer `{ "type": "pong" }`. Unresponsive sockets terminate on the next heartbeat cycle. Persisted runner heartbeats expire after 60s, allowing recovery after a Hub process crash. Configure a positive heartbeat interval below 30s so two cycles fit before expiry. An expired session must register again. Reaping and pending dispatch run every 5s by default. `hub.tick()` triggers an immediate pass if needed. Expired leases remain locally occupied until the worker sends a receipt or disconnects, so a hung handler cannot consume a retry on that same busy worker. Claims lock the runner to enforce shared concurrency and use `FOR UPDATE SKIP LOCKED` to prevent duplicate task claims across dispatchers. Database time owns leases. A crashed Hub's connections recover after heartbeat expiry; multiple Hubs must share the same database/schema.
 
 SQL migrations are packaged in `migrations/`, use the existing schema token and migration ledger, and include a destructive down migration. Composite runner keys and foreign keys enforce tenant isolation. `session_id`, `lease_id`, and `concurrency_limit` extend the requested schema for session fencing and capacity control.
 
-At-least-once delivery cannot cancel running external effects. Require application idempotency where necessary. Use TLS and redact token query parameters. Task retention, metrics, connection rate limits and execution policy belong to the integrating application. Persisted `cancelled` is reserved; public cancellation is not implemented.
+Runners that include `"supportsCancellation": true` in the registration frame
+receive `{ "type": "cancel", "taskId": "...", "leaseId": "..." }` when a Hub
+dispatch pass observes the matching cancelled lease. Earlier clients can keep
+using the existing frames. Their receipts remain fenced if cancellation wins.
+The Hub keeps local capacity occupied until the worker replies or disconnects.
+External effects can continue after cancellation. Use an application idempotency
+key, TLS and redaction of token query parameters. Task retention, metrics,
+connection rate limits and execution policy belong to the integrating application.
 
 ## Verification
 

@@ -10,7 +10,7 @@ import {
 } from "./public-package-catalog.mjs";
 import {
   assertPublicApiCompatibility,
-  inspectSourceTypeSurface,
+  createPublicApiInspector,
 } from "./public-api-surface.mjs";
 
 const root = process.cwd();
@@ -52,6 +52,15 @@ const manifests = new Map(
     record,
   ]),
 );
+const inspectSource = createPublicApiInspector(
+  "source",
+  new Map(
+    [...manifests].map(([name, record]) => [
+      name,
+      path.join(root, record.directory),
+    ]),
+  ),
+);
 const currentRecords = catalog.packages.flatMap((entry) => {
   const record = manifests.get(entry.name);
   assert(record, `Missing current package ${entry.name}`);
@@ -60,7 +69,7 @@ const currentRecords = catalog.packages.flatMap((entry) => {
     subpath,
     browser: entry.browserEntrypoints.includes(subpath),
     sideEffects: record.manifest.sideEffects,
-    ...inspectSourceTypeSurface(
+    ...inspectSource(
       path.join(root, entry.directory),
       record.manifest,
       subpath,
@@ -99,7 +108,11 @@ const body = {
       .map(surfaceKey)
       .filter((key) => !baselineEntrypoints.has(key))
       .sort(compareAscii),
-    surfaceSha256: sha256(JSON.stringify(currentRecords)),
+    surfaceSha256: sha256(
+      JSON.stringify(
+        currentRecords.map(({ valueExports, ...record }) => record),
+      ),
+    ),
   },
   compiledBaselineSources,
   removedPackages: 0,

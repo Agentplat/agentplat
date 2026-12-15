@@ -5,18 +5,14 @@ implements the `RoomRepository` and `RoomRepositoryTransaction` contracts from
 `@agentplat/rooms` and stores room state plus its durable domain events in one
 database transaction.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/rooms-postgres@next
+npm install --save-exact @agentplat/rooms-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ## Configure and migrate
 
@@ -110,8 +106,14 @@ The packaged SQL uses the explicit `__AGENTPLAT_SCHEMA__` token. Use the
 package runner to render it, or replace it with a quoted identifier when a
 separate migration orchestrator owns execution.
 
-For the capability-by-capability V1–V12 inventory, rollout order and rollback
-boundary, see the [Agent Room PostgreSQL migration guide](../../docs/agent-rooms-postgres-migration.md).
+Use `pnpm --filter @agentplat/rooms-postgres migrate:check [capability ...]` after
+applying the main and selected optional migrations. Application startup can call
+`checkRoomPostgresMigrationReadiness(pool, { schema, capabilities })` and gate
+worker startup on `ready`. The check uses read-only queries and reports version
+zero for any missing ledger. Checksum drift rejects the check.
+
+For the generated migration inventory, capability names, rollout order and
+rollback boundary, see the [Agent Room PostgreSQL migration guide](../../docs/agent-rooms-postgres-migration.md).
 
 ## Transaction model
 
@@ -131,6 +133,25 @@ Artifact versions cannot be updated or deleted, and events are append-only.
 Rooms are archived rather than physically deleted so their history remains
 available.
 
+### Operational projection progress
+
+Apply migration `021_operational_projection_progress` before starting the
+updated projectors. It backfills a Room scope catalog, serializes outbox
+sequence allocation within each Room until commit, and indexes materialized
+plan references. Other Rooms can write during that transaction. Gaps in the
+outbox sequence are valid.
+
+Construct `PostgresAgentRoomOperationalEventStore` and
+`PostgresAgentRoomProjectionCheckpointStore` with the same pool and schema to
+enable durable pending-scope discovery. Each page schedules the oldest waiting
+scopes first and rotates them to the back. The projector attempts the rest of
+the page when a scope fails and reports those failures together.
+
+The new checkpoint keys rebuild progress from retained operational events.
+Legacy checkpoints remain available for rollback. Plan reconciliation and
+Handoff coordination reuse their current state and stable work identities
+during the replay.
+
 For SSL verification, RDS IAM authentication, Secrets Manager, CI migration
 tasks, pool budgets and multi-app tenancy, see the repository
 [AWS BYOI guide](../../docs/bring-your-own-postgres-aws.md).
@@ -149,7 +170,7 @@ The integration test applies and rolls back the migration and verifies tenant
 isolation, aggregate hydration, transactional rollback, immutable artifact
 versions, and append-only events.
 
-## Agent governance configuration (source preview)
+## Agent governance configuration (opt-in)
 
 Migration 013 adds transactional governance heads and immutable operation history.
 `PostgresAgentGovernanceStoreV1(pool, { schema })` implements the Rooms governance
@@ -160,20 +181,20 @@ rolling it back removes governance data and requires explicit data-loss consent.
 See [governance configuration](../../docs/agent-governance/configuration.md).
 Purpose execution remains disabled; this adapter persists suspended configuration.
 
-## Inception persistence (source preview)
+## Inception persistence (opt-in)
 
 Migration 014 adds immutable intake and assessments with a separate CAS head.
 `PostgresAgentInceptionStoreV1` checks the governance fence in the same transaction
 as each write; use the same schema as the governance adapter. Explicit rollback confirmation can target 014. No evaluation result authorizes execution.
 See [inception usage](../../docs/agent-governance/inceptions.md).
 
-## Attention signal persistence (source preview)
+## Attention signal persistence (opt-in)
 
 Migration 015 adds the immutable attention catalog and bounded stream state.
 `PostgresAttentionSignalStoreV1` commits observations and pending wakeups together
 under governance fencing and stream CAS. Explicit rollback confirmation can target 015. See [signal bounds and recovery](../../docs/agent-governance/signals.md).
 
-## Governed execution persistence (source preview)
+## Governed execution persistence (opt-in)
 
 Migration 016 adds activation statuses, immutable limit/task bindings, budget totals
 and effect receipts. `PostgresAgentExecutionStoreV1` serializes budget admission
@@ -181,7 +202,7 @@ with governance updates. Explicit rollback confirmation can target 016, and roll
 refuses activation history that earlier suspended-only code cannot interpret.
 See [execution recovery](../../docs/agent-governance/execution.md).
 
-## Qualified purpose mission persistence (source preview)
+## Qualified purpose mission persistence (opt-in)
 
 Migration 017 adds mission envelopes, immutable revision history and plan ownership.
 `PostgresPurposeMissionStoreV1` shares the governance serialization boundary with
@@ -192,7 +213,7 @@ See [mission recovery](../../docs/agent-governance/missions.md).
 
 See [governed continuity](../../docs/agent-governance/continuity.md) for objective 8: ancestry budgets, mixed-mode Handoffs, model replacement and qualified evolution receipts.
 
-## Room Planner source preview
+## Room Planner (opt-in)
 
 Migration 019 adds CAS Room Planner state, revision history and workflow result receipts.
 `PostgresRoomPlannerStore` and `PostgresRoomPlannerCallResults` perform no constructor I/O.
@@ -233,7 +254,7 @@ Room 020, workflow and follow-up/memory ledgers. Destructive rollback requires
 See [shared budgets and notices](../../docs/planner/shared-budgets-and-notices.md)
 for authority, recovery and adapter requirements. Constructors perform no I/O.
 
-### Actor-private conversation ledger (source preview)
+### Actor-private conversation ledger (opt-in)
 
 `runRoomConversationMigrations(pool, { schema, createSchema })` installs the
 independent `@agentplat/rooms-postgres/actor-conversations` V1 ledger;
@@ -242,3 +263,30 @@ implements the trusted CAS persistence port for `ActorRoomConversations`.
 Existing Room migrations and transcripts are unchanged. Import only legacy
 conversation groups with verified human ownership through the explicit backfill
 API. See [integration and migration](../../docs/rooms/actor-private-conversations.md).
+
+## Discover pending Planner Rooms
+
+Workers with a `PostgresRoomPlannerStore` can call
+`listPending({ after, limit, now })` to discover candidate Rooms in bounded pages.
+Use a limit from 1 to 1,000 and use each page's last scope as the next cursor.
+Process each page before taking the next one, then restart from the beginning
+after reaching the end. A Room that becomes eligible behind the cursor can join
+the next sweep. Supply the same clock as the Planner when using a custom clock.
+
+Discovery returns candidates for event handling, active objectives, recovery,
+initiative checks and due notices. It can include candidates blocked by a
+reservation, authorization or an earlier notice in their destination queue.
+Calling `runOnce` rechecks the current state and authority. The cursor provides
+ordered traversal and workers can sweep concurrently. Use a trusted worker
+because discovery spans tenants. The existing `list()` method remains available
+for listing configured Rooms.
+
+The Planner stores failed notification attempts in `deliveryRetry`. Inspect
+undelivered notices' failure count, failure stage and next attempt time through
+the authorized Planner state read. The delay starts at one second and doubles
+up to 256 seconds. Later notices for the same destination wait, while a returned
+delivery or authorization error lets the pass continue. The default destination
+is the native thread or the Room timeline. Hosts that route differently can
+supply a stable `notificationRecipientKey` shared by their worker replicas.
+Delivery adapters must deduplicate retries and concurrent attempts by Room
+scope and notification ID.

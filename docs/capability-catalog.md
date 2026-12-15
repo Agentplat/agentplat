@@ -613,10 +613,6 @@ Mesh and Inference Control adapters can consume authenticated current Trust
 state to reduce candidates or refuse delegation; existing behavior remains
 unchanged unless an application constructs those opt-in boundaries.
 
-```sh
-pnpm add @agentplat/trust@next
-```
-
 Alpha 4 does not claim universal truth, global reputation or atomic remote
 revocation. Evidence remains scoped, source independence is local policy, and
 full snapshots require a protector plus an external durable rollback anchor.
@@ -635,10 +631,6 @@ assessment binding, authority generation or downstream fence is unavailable.
 Existing Runtime, Model, Tools, Streaming, Sessions, Rooms, Framework and Agent
 Mesh defaults remain unchanged unless an application installs the new wrapper
 or gateway explicitly.
-
-```sh
-pnpm add @agentplat/inference-control@next
-```
 
 Alpha 3 provides deterministic local enforcement and at-most-one local
 dispatch attempt. It does not claim universal safety, truth, immediate remote
@@ -661,6 +653,10 @@ formats are inert Markdown, text, code, CSV, HTML and syntax-validated JSON; the
 packages do not generate PDF, XLSX or PPTX. See the [verified 1.4.0 release](releases/1.4.0-distribution.md).
 
 ## Packages
+
+Use the [public package catalog](../config/public-packages.json) for the complete
+publishable inventory and [release channels](release-channels.md) to select a
+coordinated npm version.
 
 | Package                                     | Current public capability                                                                                                  |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |

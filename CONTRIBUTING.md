@@ -4,6 +4,14 @@ AgentPlat accepts contributions under the Apache License 2.0.
 
 By opening a pull request, you agree that your contribution may be distributed under the same license as this repository.
 
+## Find a task or report a problem
+
+- Pick a [first contribution](docs/community/first-contributions.md) or use its asynchronous walkthrough.
+- Use the [issue chooser](https://github.com/Agentplat/agentplat/issues/new/choose) for bugs, proposals and usage questions. For vulnerabilities, follow the [Security Policy](SECURITY.md).
+- Use the [pull request checklist](.github/pull_request_template.md) and the [stability policy](docs/stability.md) when preparing a change.
+- Read the [draft governance process](GOVERNANCE.md), [draft conduct policy](docs/community/conduct-draft.md) and [draft maintenance roadmap](docs/community/roadmap.md). The project owner will handle the primary conduct channel. Its contact details, an independent alternate, and reviewer appointments are pending.
+- Propose an entry in the [external extensions index](docs/community/extensions.md) and consult the [brand guidelines](TRADEMARKS.md) for attribution.
+
 ## Development
 
 ```sh
@@ -26,8 +34,9 @@ corepack pnpm run check
   pack-smoke scripts must not maintain separate package lists.
 - Record cross-package architectural decisions under `docs/adr`.
 
-The project is in a `0.x` developer preview, but breaking changes still require
-an explicit changelog note and migration guidance.
+Published 1.x releases follow the [stability contract](docs/stability.md).
+Breaking changes to supported APIs require a new major release, an explicit
+changelog entry and migration guidance.
 
 ## Safety rule
 
@@ -70,6 +79,9 @@ corepack pnpm run verify:adoption-docs
 ```
 
 ## Focused verification
+
+Use the [development check profiles](docs/getting-started/development-checks.md)
+for Node and Corepack diagnostics, service requirements and the CI test matrix.
 
 Build the affected package and dependencies first, then run its existing tests.
 For example, when changing Rooms behavior:

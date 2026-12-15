@@ -31,68 +31,187 @@ export function planProviderSmoke(env, selected = providers.map(([id]) => id)) {
   });
 }
 
-/** Each configured provider must complete both generation and streaming. */
-export async function runProviderSmoke(plan, createAdapter) {
+const probes = {
+  async tools(generate) {
+    const result = await generate({
+      messages: [
+        {
+          role: 'user',
+          content: 'Call the record_color tool with the color green.',
+        },
+      ],
+      tools: [
+        {
+          name: 'record_color',
+          description: 'Record a color',
+          inputSchema: {
+            type: 'object',
+            properties: { color: { type: 'string' } },
+            required: ['color'],
+          },
+        },
+      ],
+    });
+    return (
+      result.finishReason === 'tool_calls' &&
+      result.toolCalls?.some(
+        (call) =>
+          call.id &&
+          call.name === 'record_color' &&
+          call.arguments.color === 'green'
+      )
+    );
+  },
+  async json(generate) {
+    const result = await generate({
+      messages: [
+        {
+          role: 'user',
+          content:
+            'Return a JSON object with the string "green" in the key "color".',
+        },
+      ],
+      options: { responseFormat: 'json' },
+    });
+    return JSON.parse(result.content)?.color === 'green';
+  },
+  async vision(generate) {
+    // Use two solid-color images so a fixed answer cannot pass the probe.
+    const images = {
+      red: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NsQ0AAAzCMP5/un0CNkuZ41wybXsHAAAAAAAAAAAAxR4yw/wuPL6QkAAAAABJRU5ErkJggg==',
+      blue: 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJklEQVR4nO3NsQkAAAjAsP7/tF7hIASyp5pjAoFAIBAIBAKB4EmwOkv8Lm7+zY4AAAAASUVORK5CYII=',
+    };
+    for (const [color, image] of Object.entries(images)) {
+      const result = await generate({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: 'Is the image red or blue? Reply only with the color.',
+              },
+              { type: 'image_url', url: `data:image/png;base64,${image}` },
+            ],
+          },
+        ],
+      });
+      if (result.content.trim().toLowerCase() !== color) return false;
+    }
+    return true;
+  },
+};
+
+function validateCapabilities(capabilities) {
+  if (
+    new Set(capabilities).size !== capabilities.length ||
+    capabilities.some((name) => !Object.hasOwn(probes, name))
+  ) {
+    throw new Error(
+      'Choose capabilities from tools,json,vision without duplicates'
+    );
+  }
+}
+
+function context() {
+  return {
+    tenant: { tenantId: 'provider-smoke' },
+    signal: AbortSignal.timeout(60_000),
+  };
+}
+
+async function checkText(adapter, generate) {
+  const request = { messages: [{ role: 'user', content: 'Reply with OK.' }] };
+  if (!(await generate(request)).content?.trim()) return false;
+  let completed = false;
+  for await (const event of adapter.stream(request, context())) {
+    if (event.type === 'failed') return false;
+    if (event.type === 'completed') {
+      if (completed || !event.result.content?.trim()) return false;
+      completed = true;
+    }
+  }
+  return completed;
+}
+
+async function check(operation) {
+  try {
+    return (await operation()) ? 'passed' : 'failed';
+  } catch {
+    // Provider errors can contain credentials or response content. Do not log them.
+    return 'failed';
+  }
+}
+
+/** Exercise text and streaming, plus any explicitly selected live probes. */
+export async function runProviderSmoke(plan, createAdapter, capabilities = []) {
+  validateCapabilities(capabilities);
   if (plan.some(({ missing }) => missing.length > 0))
     throw new Error(
       'Configure every selected provider before running live smoke tests'
     );
   const results = [];
   for (const { provider, model, apiKey, baseURL } of plan) {
-    try {
-      const adapter = createAdapter({
+    let adapter;
+    const generate = (request) => adapter.generate(request, context());
+    const textAndStream = await check(async () => {
+      adapter = createAdapter({
         provider,
         defaultModel: model,
         apiKey,
         baseURL,
       });
-      const request = {
-        messages: [{ role: 'user', content: 'Reply with OK.' }],
-      };
-      const context = {
-        tenant: { tenantId: 'provider-smoke' },
-        signal: AbortSignal.timeout(60_000),
-      };
-      const generated = await adapter.generate(request, context);
-      if (!generated.content?.trim()) throw new Error('Empty generation');
-      let completed = false;
-      for await (const event of adapter.stream(request, {
-        ...context,
-        signal: AbortSignal.timeout(60_000),
-      })) {
-        if (event.type === 'failed') throw new Error('Stream failed');
-        if (event.type === 'completed')
-          completed = Boolean(event.result.content?.trim());
-      }
-      if (!completed) throw new Error('Incomplete stream');
-      results.push({ provider, status: 'passed' });
-    } catch {
-      // Provider errors can contain credentials or response content. Do not log them.
-      results.push({ provider, status: 'failed' });
+      return checkText(adapter, generate);
+    });
+    const outcomes = {};
+    for (const name of capabilities) {
+      outcomes[name] = adapter
+        ? await check(() => probes[name](generate))
+        : 'unknown';
     }
+    results.push({
+      provider,
+      status:
+        textAndStream === 'passed' &&
+        Object.values(outcomes).every((status) => status === 'passed')
+          ? 'passed'
+          : 'failed',
+      ...(capabilities.length ? { textAndStream, probes: outcomes } : {}),
+    });
   }
   return results;
 }
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== '--live' && !arg.startsWith('--providers=')))
+  if (
+    args.some(
+      (arg) =>
+        arg !== '--live' &&
+        !arg.startsWith('--providers=') &&
+        !arg.startsWith('--capabilities=')
+    )
+  )
     throw new Error(
-      'Usage: node scripts/smoke-model-providers.mjs [--providers=groq,mistral,azure,bedrock] [--live]'
+      'Usage: node scripts/smoke-model-providers.mjs [--providers=groq,mistral,azure,bedrock] [--capabilities=tools,json,vision] [--live]'
     );
   const selected = args
     .find((arg) => arg.startsWith('--providers='))
     ?.slice('--providers='.length)
     .split(',');
+  const capabilities =
+    args
+      .find((arg) => arg.startsWith('--capabilities='))
+      ?.slice('--capabilities='.length)
+      .split(',') ?? [];
+  validateCapabilities(capabilities);
   const plan = planProviderSmoke(process.env, selected);
   for (const { provider, missing } of plan)
     console.log(
       `${provider}: ${missing.length ? `missing ${missing.join(', ')}` : 'configured'}`
     );
   if (!args.includes('--live')) {
-    console.log(
-      'Preflight only. Add --live to send two model requests per selected provider.'
-    );
+    console.log('Preflight only. Add --live to run the selected probes.');
     return;
   }
   if (plan.some(({ missing }) => missing.length > 0))
@@ -100,9 +219,28 @@ async function main() {
       'Configure every selected provider before running live smoke tests'
     );
   const { chatModel } = await import('@agentplat/model-openai-compatible');
-  const results = await runProviderSmoke(plan, chatModel);
-  for (const { provider, status } of results)
-    console.log(`${provider}: ${status}`);
+  const date = new Date().toISOString().slice(0, 10);
+  const results = await runProviderSmoke(plan, chatModel, capabilities);
+  for (const [
+    index,
+    { provider, status, textAndStream, probes },
+  ] of results.entries()) {
+    if (!capabilities.length) {
+      console.log(`${provider}: ${status}`);
+      continue;
+    }
+    console.log(
+      JSON.stringify({
+        adapter: 'openai-compatible',
+        protocol: 'Chat Completions',
+        provider,
+        model: plan[index].model,
+        date,
+        textAndStream,
+        probes,
+      })
+    );
+  }
   if (results.some(({ status }) => status !== 'passed')) process.exitCode = 1;
 }
 

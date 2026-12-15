@@ -2,8 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { Server, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import type { RunnerRegistration, RunnerMessage } from "@agentplat/runner";
+import type {
+  HubCancellationMessage,
+  RunnerRegistration,
+  RunnerMessage,
+} from "@agentplat/runner";
 import { capabilities, nonempty, RunnerService } from "./runnerService.js";
+import {
+  defaultHeartbeatMs,
+  defaultReaperMs,
+  runnerSessionExpiryMs,
+} from "./timing.js";
+
 export interface RunnerHubOptions {
   /** Verify the credential AND its authorization for requestedTenant. Never trust the tenant header alone. */
   authenticate: (
@@ -11,6 +21,7 @@ export interface RunnerHubOptions {
     requestedTenant: string,
     credential: string,
   ) => boolean | Promise<boolean>;
+  /** Ping interval. Two intervals must fit within the persisted session lifetime. */
   heartbeatMs?: number;
   reaperMs?: number;
   onError?: (error: unknown) => void;
@@ -21,7 +32,8 @@ interface Connection {
   session: string;
   runner?: RunnerRegistration;
   alive: boolean;
-  active: Map<string, string>;
+  supportsCancellation?: boolean;
+  active: Map<string, { taskId: string; cancellationSent?: boolean }>;
 }
 export class RunnerHub {
   private wss = new WebSocketServer({
@@ -38,6 +50,22 @@ export class RunnerHub {
     private service: RunnerService,
     private options: RunnerHubOptions,
   ) {
+    const heartbeatMs = options.heartbeatMs ?? defaultHeartbeatMs;
+    const reaperMs = options.reaperMs ?? defaultReaperMs;
+    if (
+      !Number.isSafeInteger(heartbeatMs) ||
+      heartbeatMs < 1 ||
+      heartbeatMs * 2 >= runnerSessionExpiryMs
+    )
+      throw new RangeError(
+        "Runner heartbeat must be positive and leave time for two intervals before session expiry",
+      );
+    if (
+      !Number.isSafeInteger(reaperMs) ||
+      reaperMs < 1 ||
+      reaperMs > 2_147_483_647
+    )
+      throw new RangeError("Invalid runner reaper interval");
     server.on("upgrade", this.upgrade);
     this.heartbeat = setInterval(() => {
       for (const c of this.connections) {
@@ -49,10 +77,10 @@ export class RunnerHub {
         c.ws.ping();
         c.ws.send(JSON.stringify({ type: "ping" }));
       }
-    }, options.heartbeatMs ?? 20_000);
+    }, heartbeatMs);
     this.reaper = setInterval(() => {
       void this.tick().catch((e) => options.onError?.(e));
-    }, options.reaperMs ?? 5_000);
+    }, reaperMs);
     this.heartbeat.unref();
     this.reaper.unref();
   }
@@ -178,6 +206,7 @@ export class RunnerHub {
       if (!(await this.service.repository.register(c.tenant, r, c.session)))
         throw new Error("Runner already online");
       c.runner = r;
+      c.supportsCancellation = m.supportsCancellation === true;
       if (c.ws.readyState === WebSocket.OPEN)
         c.ws.send(JSON.stringify({ type: "registered" }));
       await this.tick();
@@ -205,7 +234,8 @@ export class RunnerHub {
       m.result ?? null,
       m.error ?? null,
     );
-    if (c.active.get(m.leaseId) === m.taskId) c.active.delete(m.leaseId);
+    if (c.active.get(m.leaseId)?.taskId === m.taskId)
+      c.active.delete(m.leaseId);
     await this.tick();
   }
   tick(): Promise<void> {
@@ -220,6 +250,26 @@ export class RunnerHub {
     await this.service.repository.reap();
     for (const c of this.connections) {
       if (!c.runner || c.ws.readyState !== WebSocket.OPEN) continue;
+      if (c.supportsCancellation && this.service.repository.cancel) {
+        for (const [leaseId, active] of c.active) {
+          if (active.cancellationSent) continue;
+          const task = await this.service.get(c.tenant, active.taskId);
+          if (
+            task?.status === "cancelled" &&
+            task.leaseId === leaseId &&
+            c.active.get(leaseId) === active &&
+            c.ws.readyState === WebSocket.OPEN
+          ) {
+            const message: HubCancellationMessage = {
+              type: "cancel",
+              taskId: task.id,
+              leaseId,
+            };
+            c.ws.send(JSON.stringify(message));
+            active.cancellationSent = true;
+          }
+        }
+      }
       for (let n = 0; n < c.runner.concurrencyLimit; n++) {
         // Expired leases remain locally occupied until the worker finishes or disconnects.
         if (c.active.size >= c.runner.concurrencyLimit) break;
@@ -239,7 +289,7 @@ export class RunnerHub {
         }
         if (!task.leaseId)
           throw new Error("Claimed task is missing its lease token");
-        c.active.set(task.leaseId, task.id);
+        c.active.set(task.leaseId, { taskId: task.id });
         c.ws.send(JSON.stringify({ type: "task", task }));
       }
     }

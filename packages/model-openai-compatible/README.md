@@ -10,13 +10,11 @@ The Groq, Mistral, Azure and Bedrock presets require AgentPlat 1.6.0 or newer.
 Install the coordinated stable release explicitly:
 
 ```sh
-npm install --save-exact @agentplat/model-openai-compatible@1.6.0
+npm install --save-exact @agentplat/model-openai-compatible@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. The `next` tag
-may point to a historical preview without these presets. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```ts
 import { chatModel } from "@agentplat/model-openai-compatible";
@@ -43,7 +41,10 @@ const localModel = chatModel({
 ```
 
 The adapter does not read environment variables. Provider capabilities and
-parameter support vary. For a provider with a non-compatible HTTP protocol,
+parameter support vary. Set `capabilities` and `capabilities.generationOptions`
+to reflect your configured model. With `strictOptions: true`, unsupported
+generation options fail before credential resolution or Fetch. The adapter
+does not transmit generation metadata. For a provider with a non-compatible HTTP protocol,
 implement the small public `ModelAdapter` interface from `@agentplat/model`.
 Use
 `@agentplat/provider-openai` when an application needs the OpenAI Agents SDK
@@ -140,6 +141,8 @@ node scripts/smoke-model-providers.mjs
 node scripts/smoke-model-providers.mjs --providers=groq,mistral,azure,bedrock
 # Explicit live execution: two requests per selected provider, may incur charges.
 node scripts/smoke-model-providers.mjs --providers=groq,mistral,azure,bedrock --live
+# Optional capability probes add up to four requests per provider.
+node scripts/smoke-model-providers.mjs --providers=ollama --capabilities=tools,json,vision --live
 ```
 
 Without `--live`, the script only checks configuration and makes no network
@@ -163,8 +166,12 @@ The script validates the entire selected cohort before sending requests. Each
 provider must return nonempty text for both generation and streaming, with a
 60-second timeout per call. It continues after a provider failure and exits
 nonzero if any selected provider fails. Output includes provider status and
-missing variable names, never keys, endpoint values, prompts, responses or raw
-provider errors. This smoke test covers basic connectivity and text streaming;
-it does not qualify tools, vision, structured output or production behavior.
-The native Anthropic/Gemini adapters and OpenAI Agents SDK runner are separate
-integrations, outside this compatible-preset smoke test.
+missing variable names. With `--capabilities`, it also emits one JSON result
+per selected provider with the model, protocol, UTC date and probe outcomes.
+The tool probe checks a normalized function call and its argument. The JSON
+probe checks a parsed result. The vision probe checks responses to two
+different images. These generation probes give evidence for the configured
+deployment and model at execution time. Output omits credentials, endpoint
+values, prompts, responses and provider errors. The script exercises the named
+Chat Completions presets. See the [portable execution guide](../../docs/portable-execution.md)
+for the native routes and the capability evidence matrix.

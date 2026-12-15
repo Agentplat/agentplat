@@ -4,18 +4,14 @@ Optional PostgreSQL durability for Agentplat Mesh. It stores a tenant- and
 instance-scoped inbox, current strict snapshot, append-only hash-chained journal
 and at-least-once outbox.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/mesh-postgres@next
+npm install --save-exact @agentplat/mesh-postgres@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```ts
 import {
@@ -73,6 +69,12 @@ durable peer scope. PostgreSQL rejects missing or cross-scope predecessors and
 will not claim the dependent effect until the predecessor is durably settled
 as delivered.
 
+Migration 5 repairs pending or delivering rows left behind by a rejected
+ancestor. Stop outbox writers and settlers using previous adapter versions
+before applying it. The repair takes a write-conflicting table lock while it
+walks the retained dependency chains and records terminal rejections. Rolling
+back the migration marker preserves those terminal outcomes.
+
 The pool remains caller-owned. `repository.close()` intentionally does not call
 `pool.end()`.
 
@@ -80,15 +82,27 @@ The pool remains caller-owned. `repository.close()` intentionally does not call
 
 An envelope is acknowledged only after its inbox row commits. Inbox claims use
 `FOR UPDATE SKIP LOCKED`, a random token, a monotonically increasing generation
-and PostgreSQL transaction time. Snapshot compare-and-swap, journal append,
+and PostgreSQL time. Snapshot compare-and-swap, journal append,
 outbox insert and inbox settlement commit atomically.
+
+Inbox and outbox each select and update a batch in one statement. Each claimed
+row receives a distinct token and retains its place in the queue's return order.
+The outbox selection uses the existing delivered-predecessor fence.
 
 Outbox delivery is at least once. A worker may retry after the receiver has
 already committed, so receivers must use the durable message key and Mesh replay
 boundary. Permanently rejecting a predecessor atomically rejects its dependent
 chain with `dependency_rejected`; dependents are never delivered out of order
-or left as apparently claimable backlog. Database claims schedule work; they do
-not create Objective, lease, assignment or action authority.
+or left as apparently claimable backlog. A transition that references a
+predecessor after its rejection fails without publishing the transition.
+
+Before each delivery the standard worker uses
+`getOutboxClaimRemainingMs` to sample PostgreSQL time and check the exact worker,
+token and generation. The worker subtracts elapsed check time and skips rows
+with no remaining budget, leaving them for reclaim. The check adds one indexed
+read per candidate and does not renew the lease. Choose batch size and lease
+duration to match transport latency. Deliveries that start with time remaining
+can still outlast the lease, so receivers need durable deduplication.
 
 Every loaded envelope is passed through the strict protocol parser, every
 snapshot digest is recomputed, and every inspected journal entry is recomputed

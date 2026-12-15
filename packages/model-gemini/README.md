@@ -6,11 +6,23 @@ execution-scoped `geminiApiKey`; the adapter never reads environment variables.
 ## Installation
 
 ```sh
-npm install --save-exact @agentplat/model-gemini@1.11.0
+npm install --save-exact @agentplat/model-gemini@latest
 ```
 
 Keep all `@agentplat/*` packages on the same release version. See the
 [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md).
+
+## Native GenerateContent
+
+Set `ModelRequest.options.responseFormat` to `'json'` to request JSON text from
+the Gemini API in generation or streaming. The result content is a string, and
+streaming deltas can be partial JSON. Check `finishReason` before consuming the
+document. A token limit is reported as `'length'`. An unrecognized reason or a
+missing reason in a non-streaming response yields `'unknown'`. A stream that ends
+without an explicit finish or block reason fails as incomplete.
+
+For Gemini through the OpenAI-compatible Chat Completions endpoint, use
+[`@agentplat/model-openai-compatible`](../model-openai-compatible/).
 
 ## Gemini Nano in Chrome
 

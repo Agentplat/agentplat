@@ -103,7 +103,32 @@ test("a proven loser closes only after owner cleanup and preserves the winning h
   assert.deepEqual(await f.headStore.load("head:recruit"),winner);
   assert.deepEqual([f.calls.checkpoint,f.calls.fence,f.calls.detach,f.calls.budget],[1,1,1,1]);
   const replay=await finish(f,300);assert.equal(replay.recordDigest,terminal.recordDigest);
+  assert.equal(admitted.recordDigest,
+    "sha256:0ed3b2258605f092689d8950bb447336b792b73ccd1fdc60195a82c2cb1256ad");
+  assert.equal(terminal.recordDigest,
+    "sha256:3be716b6d5466ff70eb02fa069ac2e7951897b785daf410b571b7fd1f352815a");
+  assert.equal(terminal.supersessionReceipt.receiptDigest,
+    "sha256:5d017d131ac6f62dc63d9026c7b72cb81df97508f0687b1e42ab076a30e809ec");
   await assert.rejects(f.runtime.complete({stateKey:f.stateKey,disposition:"success",outcomeEvidenceDigests:[],logicalTimeMs:301}),/advanceSupersededResolution/);
+});
+
+test("execution validation rejects a rehashed event with a broken history link", async () => {
+  const f = await fixture();
+  await f.runtime.beginSupersededResolution({ stateKey: f.stateKey, logicalTimeMs: 230 });
+  const { recordDigest, ...record } = structuredClone(await finish(f));
+  const { eventDigest, ...event } = record.events.at(-1);
+  event.previousEventDigest = sha("0");
+  record.events[record.events.length - 1] = {
+    ...event,
+    eventDigest: digestPlanningJsonV1("morphogenesis-execution-event", event),
+  };
+  assert.throws(
+    () => validateMorphogenesisExecutionRecordV1({
+      ...record,
+      recordDigest: digestPlanningJsonV1("morphogenesis-execution-record", record),
+    }),
+    { name: "TypeError", message: "execution event lineage is invalid" },
+  );
 });
 
 for(const fault of ["checkpoint","fence","detach","budget"])

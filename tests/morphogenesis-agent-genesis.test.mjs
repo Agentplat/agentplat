@@ -460,6 +460,7 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
     ["collective", "collective"],
   ]) {
     let reviews = 0;
+    let rejectReview = false;
     const agents = new Map();
     const attestations = new Map();
     const lifecycle = {
@@ -531,6 +532,9 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
         return this.retire(input);
       },
     };
+    const store = new InMemoryMorphogenesisAgentGenesisLifecycleStoreV6();
+    const history = [];
+    let retrySave = true;
     const runtime = new MorphogenesisAgentGenesisLifecycleRuntimeV6({
       stateKey: `state:${route}`,
       policy: lifecyclePolicy,
@@ -539,7 +543,18 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
       lifecycle,
       attestation,
       retirement,
-      store: new InMemoryMorphogenesisAgentGenesisLifecycleStoreV6(),
+      store: {
+        load: (key) => store.load(key),
+        async save(input) {
+          if (retrySave) {
+            retrySave = false;
+            return false;
+          }
+          assert.equal(await store.save(input), true);
+          history.push(input.state);
+          return true;
+        },
+      },
       reviews: {
         async review({ recommendation, logicalTimeMs }) {
           reviews += 1;
@@ -551,7 +566,7 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
             actorId: `${actorType}:reviewer`,
             actorMandateDigest: sha(`mandate:${route}`),
             independenceGroupId: `group:${route}`,
-            disposition: "approved",
+            disposition: rejectReview ? "rejected" : "approved",
             proofDigest: sha(`proof:${route}:${reviews}`),
             reviewedAtLogicalMs: logicalTimeMs,
             expiresAtLogicalMs: logicalTimeMs + 10,
@@ -559,19 +574,23 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
         },
       },
     });
+    const initialState = await runtime.state(22);
     await runtime.register({ draft, evaluation, logicalTimeMs: 22 });
-    await runtime.prepareSandbox({
+    const sandboxReceipt = await runtime.prepareSandbox({
       operationId: `operation:${route}`,
       draft,
       evaluation,
       logicalTimeMs: 23,
     });
-    await runtime.prepareSandbox({
-      operationId: `operation:${route}`,
-      draft,
-      evaluation,
-      logicalTimeMs: 23,
-    });
+    assert.deepEqual(
+      await runtime.prepareSandbox({
+        operationId: `operation:${route}`,
+        draft,
+        evaluation,
+        logicalTimeMs: 23,
+      }),
+      sandboxReceipt,
+    );
     const recommend = (id, action, time) =>
       runtime.recommend({
         recommendationId: `recommendation:${route}:${id}`,
@@ -584,6 +603,21 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
         proposedAtLogicalMs: time,
         expiresAtLogicalMs: time + 10,
       });
+    const denied = await recommend("denied", "start_probation", 24);
+    rejectReview = true;
+    const rejected = await runtime.reviewAndApply({
+      recommendationId: denied.recommendationId,
+      logicalTimeMs: 24,
+    });
+    assert.equal(rejected.nextStatus, "sandboxed");
+    await assert.rejects(
+      runtime.reviewAndApply({
+        recommendationId: denied.recommendationId,
+        logicalTimeMs: 24,
+      }),
+      /recommendation is unavailable/,
+    );
+    rejectReview = false;
     let recommendation = await recommend("probation", "start_probation", 24);
     assert.equal(
       (
@@ -832,6 +866,31 @@ test("V6 durably advances sandbox and probation through agent, person or quorum 
       retired.terminalReceipt.terminalReceiptDigest,
     );
     const state = await runtime.state(39);
+    for (const [index, snapshot] of history.entries()) {
+      assert.equal(snapshot.revision, index + 1);
+      assert.equal(
+        snapshot.predecessorStateDigest,
+        history[index - 1]?.stateDigest ?? initialState.stateDigest,
+      );
+      assert.equal(snapshot.entries[0].workGranted, false);
+      assert.equal(snapshot.entries[0].actionAuthorityGranted, false);
+      assert.deepEqual(
+        validateMorphogenesisAgentGenesisLifecycleStateV6(structuredClone(snapshot), {
+          policy: lifecyclePolicy,
+          genesisPolicy: value.policy,
+        }),
+        snapshot,
+      );
+    }
+    const expectedHistoryDigest = {
+      authorized_agent: "sha256:956f5247e72072e0b69aa12a43c80c47492bfa56340bce057b1b402945b894fc",
+      authorized_person: "sha256:f71335c42880887f1e48e9bc08c558ae1756c636839a3f11bbff18b729507cf1",
+      collective: "sha256:36dd657667318821f1df92dbf8ac2574958aa20a8e5ab75efe52fb6baeb8b486",
+    };
+    assert.equal(
+      sha(history.map(({ stateDigest }) => stateDigest)),
+      expectedHistoryDigest[route],
+    );
     assert.equal(
       validateMorphogenesisAgentGenesisLifecycleStateV6(state, {
         policy: lifecyclePolicy,

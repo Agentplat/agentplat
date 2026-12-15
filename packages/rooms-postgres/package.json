@@ -24,6 +24,7 @@
     "test": "pnpm run build && node --test tests/*.test.mjs",
     "migrate": "node dist/cli.js up",
     "migrate:status": "node dist/cli.js status",
+    "migrate:check": "node dist/cli.js check",
     "migrate:down": "node dist/cli.js down",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },

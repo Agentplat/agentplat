@@ -1,4 +1,5 @@
 export * from './models.js';
+export * from './room-export.js';
 export * from './repository.js';
 export * from './policy.js';
 export * from './context.js';
@@ -54,6 +55,7 @@ export { validateFollowupRevisionV1, followupRevisionFollowsV1 } from './followu
 export * from './situations.js';
 export * from './memory-proposals.js';
 export * from './shared-budgets.js';
+export * from './session-budget.js';
 export * from './planner-budget.js';
 export * from './scheduled-notices.js';
 

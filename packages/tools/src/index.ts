@@ -34,6 +34,10 @@ export interface ToolInvocationContext {
   tenant: TenantContext;
   toolId: AgentPlatID;
   runId?: AgentPlatID;
+  /** Cooperative cancellation from the invocation owner. */
+  signal?: AbortSignal;
+  /** Absolute invocation deadline in Unix milliseconds. */
+  deadlineAtMs?: number;
   credentials?: Record<string, string>;
   metadata?: Metadata;
 }
@@ -42,6 +46,8 @@ export interface ToolInvocationResult<TValue extends JsonValue = JsonValue> {
   ok: boolean;
   value?: TValue;
   errorMessage?: string;
+  /** The invocation may have applied an external effect that requires reconciliation. */
+  effectStatus?: 'indeterminate';
   metadata?: Metadata;
 }
 

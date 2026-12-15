@@ -54,7 +54,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_DB: agentplat_release
           POSTGRES_USER: agentplat_release
@@ -158,6 +158,12 @@ jobs:
           # Human staged approval and post-publication verification can span days.
           retention-days: 30
           include-hidden-files: false
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}
 
   publish:
     if: ${{ !inputs.dry_run && !inputs.validate_artifact_oidc && vars.AGENTPLAT_NPM_DIRECT_RELEASE_ENABLED == 'true' }}
@@ -207,7 +213,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_DB: agentplat_release_verify
           POSTGRES_USER: agentplat_release_verify
@@ -315,6 +321,12 @@ jobs:
         env:
           AGENTPLAT_REGISTRY_CONSUMER_PM: npm
           AGENTPLAT_REGISTRY_CONSUMER_PROFILE: portable
+      - name: Record pinned test service images
+        if: ${{ always() }}
+        uses: ./.github/actions/record-service-images
+        with:
+          service-ids: ${{ job.services.postgres.id }}
+          job-status: ${{ job.status }}
 
   validate-artifact-oidc:
     if: >-

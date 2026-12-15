@@ -26,6 +26,14 @@ import {
   projectMorphogenesisAgentGenesisDraftToRoomArtifactV6,
   projectMorphogenesisAgentGenesisRecommendationToMeshV6,
   projectMorphogenesisAgentGenesisRecommendationToRoomArtifactV6,
+  MorphogenesisOrganizationalMeshPublisherV7,
+  projectMorphogenesisOrganizationalHandoffToMeshV7,
+  projectMorphogenesisOrganizationalHandoffToRoomArtifactV7,
+  MorphogenesisConstitutionalMeshPublisherV8,
+  projectMorphogenesisConstitutionalAuthorizationToMeshV8,
+  projectMorphogenesisConstitutionalAuthorizationToRoomArtifactV8,
+  type MorphogenesisOrganizationalMeshProjectionV7,
+  type MorphogenesisConstitutionalMeshProjectionV8,
   type MorphogenesisStrategyMeshProjectionV3,
   type MorphogenesisMeshNeedProjectionV1,
   type MorphogenesisRoomArtifactProjectionV1,
@@ -78,3 +86,24 @@ void meshReceipt;
 void meshTransport;
 void advancedMesh;
 void strategyMesh;
+
+export async function publishOrganizationalProjection(
+  publisher: MorphogenesisOrganizationalMeshPublisherV7,
+  input: Parameters<typeof projectMorphogenesisOrganizationalHandoffToMeshV7>[0],
+): Promise<MorphogenesisAuthenticatedMeshReceiptV1> {
+  const projection: MorphogenesisOrganizationalMeshProjectionV7 =
+    await projectMorphogenesisOrganizationalHandoffToMeshV7(input);
+  return publisher.publish(projection);
+}
+
+export async function publishConstitutionalProjection(
+  publisher: MorphogenesisConstitutionalMeshPublisherV8,
+  input: Parameters<typeof projectMorphogenesisConstitutionalAuthorizationToMeshV8>[0],
+): Promise<MorphogenesisAuthenticatedMeshReceiptV1> {
+  const projection: MorphogenesisConstitutionalMeshProjectionV8 =
+    await projectMorphogenesisConstitutionalAuthorizationToMeshV8(input);
+  return publisher.publish(projection);
+}
+
+void projectMorphogenesisOrganizationalHandoffToRoomArtifactV7;
+void projectMorphogenesisConstitutionalAuthorizationToRoomArtifactV8;

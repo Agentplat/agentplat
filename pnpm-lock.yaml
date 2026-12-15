@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  vitest>tinypool: 2.1.2
   body-parser: 2.4.0
   cross-spawn: 7.1.1
   ws: 8.23.0
@@ -140,6 +141,12 @@ importers:
       '@agentplat/model':
         specifier: workspace:*
         version: link:packages/model
+      '@agentplat/model-anthropic':
+        specifier: workspace:*
+        version: link:packages/model-anthropic
+      '@agentplat/model-gemini':
+        specifier: workspace:*
+        version: link:packages/model-gemini
       '@agentplat/model-openai-compatible':
         specifier: workspace:*
         version: link:packages/model-openai-compatible
@@ -206,6 +213,12 @@ importers:
       '@babel/parser':
         specifier: 7.29.9
         version: 7.29.9
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       pg:
         specifier: ^8.23.0
         version: 8.23.0
@@ -356,6 +369,10 @@ importers:
       '@agentplat/core':
         specifier: workspace:^
         version: link:../core
+    devDependencies:
+      jose:
+        specifier: 6.2.3
+        version: 6.2.3
 
   packages/autonomy:
     dependencies:
@@ -401,15 +418,6 @@ importers:
       '@agentplat/mesh':
         specifier: workspace:^
         version: link:../mesh
-      '@agentplat/mesh-protocol':
-        specifier: workspace:^
-        version: link:../mesh-protocol
-      '@agentplat/rooms':
-        specifier: workspace:^
-        version: link:../rooms
-      '@agentplat/trust':
-        specifier: workspace:^
-        version: link:../trust
 
   packages/collective-control-postgres:
     dependencies:
@@ -582,6 +590,10 @@ importers:
       '@agentplat/trust':
         specifier: workspace:^
         version: link:../trust
+    devDependencies:
+      '@agentplat/core':
+        specifier: workspace:^
+        version: link:../core
 
   packages/collective-quorum-postgres:
     dependencies:
@@ -1069,6 +1081,12 @@ importers:
       '@agentplat/events':
         specifier: workspace:^
         version: link:../events
+      '@agentplat/memory':
+        specifier: workspace:^
+        version: link:../memory
+      '@agentplat/model':
+        specifier: workspace:^
+        version: link:../model
       '@agentplat/runtime':
         specifier: workspace:^
         version: link:../runtime
@@ -1097,6 +1115,9 @@ importers:
         specifier: 4.13.9
         version: 4.13.9
     devDependencies:
+      '@agentplat/auth':
+        specifier: workspace:^
+        version: link:../auth
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1152,19 +1173,16 @@ importers:
       '@agentplat/rooms':
         specifier: workspace:^
         version: link:../rooms
-      '@temporalio/worker':
-        specifier: ^1.24.0
-        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
       '@temporalio/workflow':
         specifier: ^1.24.0
         version: 1.24.0
-      source-map:
-        specifier: ^0.8.0
-        version: 0.8.0
     devDependencies:
       '@temporalio/client':
         specifier: ^1.24.0
         version: 1.24.0
+      '@temporalio/worker':
+        specifier: ^1.24.0
+        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
 
   packages/runner:
     devDependencies:
@@ -1290,9 +1308,6 @@ importers:
 
   packages/workflows-conformance:
     dependencies:
-      '@agentplat/core':
-        specifier: workspace:^
-        version: link:../core
       '@agentplat/workflows':
         specifier: workspace:^
         version: link:../workflows
@@ -1348,15 +1363,9 @@ importers:
       '@agentplat/workflows':
         specifier: workspace:^
         version: link:../workflows
-      '@temporalio/worker':
-        specifier: ^1.24.0
-        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
       '@temporalio/workflow':
         specifier: ^1.24.0
         version: 1.24.0
-      source-map:
-        specifier: ^0.8.0
-        version: 0.8.0
     devDependencies:
       '@agentplat/workflows-conformance':
         specifier: workspace:*
@@ -1364,6 +1373,9 @@ importers:
       '@temporalio/client':
         specifier: ^1.24.0
         version: 1.24.0
+      '@temporalio/worker':
+        specifier: ^1.24.0
+        version: 1.24.0(esbuild@0.28.2)(postcss@8.5.29)
 
 packages:
 
@@ -3021,10 +3033,6 @@ packages:
     resolution: {integrity: sha512-i5uvt8C3ikiWeNZSVZNWcfZPItFQOsYTUAOkcUPGd8DqDy1uOUikjt5dG+uRlwyvR108Fb9DOd4GvXfT0N2/uQ==}
     engines: {node: '>= 12'}
 
-  source-map@0.8.0:
-    resolution: {integrity: sha512-d8EqvL+k/SOXCreS/SUzg2ciyHqBBLcN/yuRjFsbvVhHTE2pgei7oAhmPM7kWFbkX6OSMQfUq4KbkF3au9lhYQ==}
-    engines: {node: '>= 12'}
-
   split2@4.2.0:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
     engines: {node: '>= 10.x'}
@@ -3085,9 +3093,9 @@ packages:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
 
-  tinypool@1.1.1:
-    resolution: {integrity: sha512-Zba82s87IFq9A9XmjiX5uZA/ARWDrB03OHlq+Vw1fSdt0I+4/Kutwy8BP4Y/y/aORMo61FQ0vIb5j44vSo5Pkg==}
-    engines: {node: ^18.0.0 || >=20.0.0}
+  tinypool@2.1.2:
+    resolution: {integrity: sha512-9YodfrxS9g9IbFr/KOjE5bAeJ0p61n3bW6mqvy0jtoeKd1kTW1Cxm0oulm6KX2lyM9Gl6WIe8nEbY7LWv5ZJww==}
+    engines: {node: ^20.0.0 || >=22.0.0}
 
   tinyrainbow@2.0.0:
     resolution: {integrity: sha512-op4nsTR47R6p0vMUUoYl/a+ljLFVtlfaXkLQmqfLR1qHma1h/ysYk4hEXZ880bf2CYgTskvTa/e196Vd5dDQXw==}
@@ -4823,8 +4831,6 @@ snapshots:
 
   source-map@0.7.6: {}
 
-  source-map@0.8.0: {}
-
   split2@4.2.0: {}
 
   stackback@0.0.2: {}
@@ -4879,7 +4885,7 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
 
-  tinypool@1.1.1: {}
+  tinypool@2.1.2: {}
 
   tinyrainbow@2.0.0: {}
 
@@ -4994,7 +5000,7 @@ snapshots:
       tinybench: 2.9.0
       tinyexec: 0.3.2
       tinyglobby: 0.2.17
-      tinypool: 1.1.1
+      tinypool: 2.1.2
       tinyrainbow: 2.0.0
       vite: 7.3.7(@types/node@26.6.3)(terser@5.50.0)
       vite-node: 3.2.4(@types/node@26.6.3)(supports-color@8.1.1)(terser@5.50.0)

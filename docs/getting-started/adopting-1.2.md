@@ -1,6 +1,6 @@
 # Historical adoption: AgentPlat 1.2.0
 
-This is the historical 1.2.0 adoption guide. For the current coordinated release, see [AgentPlat 1.4.0](../releases/1.4.0-distribution.md).
+This is the historical 1.2.0 adoption guide. For the current coordinated release, see [release channels](../release-channels.md).
 
 1. Upgrade the AgentPlat packages your application uses together to 1.2.0 and keep
    a lockfile. Existing applications retain their configured behavior.

@@ -63,6 +63,44 @@ export interface MemoryRevisionStoreV1 {
     expectedRevision: number | null,
   ): Promise<boolean>;
 }
+
+export interface MemoryRevisionPageCursorV1 {
+  afterRevision: number;
+  throughRevision: number;
+}
+
+export interface MemoryRevisionPageOptionsV1 {
+  limit?: number;
+  cursor?: MemoryRevisionPageCursorV1;
+}
+
+/** Storage-level history for trusted hosts. Application reads require historical authorization. */
+export interface PagedMemoryRevisionStoreV1 extends MemoryRevisionStoreV1 {
+  listRevisions(
+    tenantId: string,
+    memoryId: string,
+    options?: MemoryRevisionPageOptionsV1,
+  ): Promise<{ records: MemoryRevisionV1[]; nextCursor?: MemoryRevisionPageCursorV1 }>;
+}
+
+/** Shared range and continuation calculation for contiguous, append-only ledgers. */
+export function memoryRevisionPageRangeV1(
+  headRevision: number,
+  { limit = 50, cursor }: MemoryRevisionPageOptionsV1 = {},
+) {
+  const after = cursor?.afterRevision ?? 0;
+  const through = cursor?.throughRevision ?? headRevision;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000 ||
+      !Number.isSafeInteger(after) || !Number.isSafeInteger(through) ||
+      after < 0 || after > through || through > headRevision)
+    fail("Invalid memory revision page");
+  const end = after + Math.min(limit, through - after);
+  const nextCursor = end < through
+    ? { afterRevision: end, throughRevision: through }
+    : undefined;
+  return { after, end, nextCursor };
+}
+
 export interface MemoryRevisionAccessV1<Context> {
   /** Host must verify credentials and memberships, never copy model arguments. */
   authenticate(context: Context): Promise<TenantContext | null>;
@@ -77,13 +115,18 @@ export interface MemoryRevisionAccessV1<Context> {
   ): Promise<boolean>;
 }
 
-export class InMemoryMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
+export class InMemoryMemoryRevisionStoreV1 implements PagedMemoryRevisionStoreV1 {
   private records = new Map<string, MemoryRevisionV1[]>();
   async head(t: string, m: string) {
     return copy(this.records.get(key(t, m))?.at(-1));
   }
   async revision(t: string, m: string, r: number) {
-    return copy(this.records.get(key(t, m))?.find((x) => x.revision === r));
+    return copy(this.records.get(key(t, m))?.[r - 1]);
+  }
+  async listRevisions(t: string, m: string, options?: MemoryRevisionPageOptionsV1) {
+    const rows = this.records.get(key(t, m)) ?? [];
+    const { after, end, nextCursor } = memoryRevisionPageRangeV1(rows.length, options);
+    return { records: structuredClone(rows.slice(after, end)), nextCursor };
   }
   async operation(t: string, m: string, op: string) {
     return copy(this.records.get(key(t, m))?.find((x) => x.operationId === op));

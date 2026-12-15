@@ -148,6 +148,8 @@ export interface MultiAgentSessionOptions {
   maxCostUsd?: number;
   /** Converts one completed provider turn into a USD estimate. */
   estimateCostUsd?: (context: SessionCostContext) => number;
+  /** Optional reservation admission before every provider attempt, including fallback. */
+  attemptBudget?: SessionAttemptBudget;
   stopMarkers?: string[];
   stopWhen?: (
     context: SessionStopContext
@@ -177,6 +179,30 @@ export interface SessionCostContext {
   aggregateUsage: SessionUsage;
   round: number;
   turn: number;
+}
+
+/** Scope and effective provider configuration for one attempted runtime call. */
+export interface SessionAttemptContext {
+  tenant: TenantContext;
+  sessionId: AgentPlatID;
+  turnId: AgentPlatID;
+  attemptId: AgentPlatID;
+  agent: AgentDefinition;
+  round: number;
+  turn: number;
+}
+
+/** Admission and accounting backed by a host-owned budget. */
+export interface SessionAttemptBudget {
+  admit(context: SessionAttemptContext): Promise<
+    | { admitted: false; reason: string }
+    | {
+        admitted: true;
+        assertCurrent(): Promise<void>;
+        /** Settle reported usage or retain the hold when evidence is unavailable. */
+        finalize(completion: AgentCompletionPayload | undefined): Promise<void>;
+      }
+  >;
 }
 
 /** Input for one independent session execution. */
@@ -210,6 +236,8 @@ export interface MultiAgentSessionResult {
 /** A UI-oriented projection derived from the public session event stream. */
 export interface SessionTurnView {
   turnId: AgentPlatID;
+  /** Active or completed provider attempt, when recorded by the stream. */
+  attemptId?: AgentPlatID;
   speaker: SessionSpeakerRef;
   round: number;
   turn: number;
@@ -289,6 +317,11 @@ export interface SessionTurnPayload extends SessionEventPayload {
   createdAt: string;
 }
 
+/** Turn event with the runtime run identity of its provider attempt when recorded. */
+export type SessionAttemptPayload = SessionTurnPayload & {
+  attemptId?: AgentPlatID;
+};
+
 /** Payload emitted when a session starts. */
 export interface SessionStartedPayload extends SessionEventPayload {
   speakers: SessionSpeakerRef[];
@@ -297,7 +330,7 @@ export interface SessionStartedPayload extends SessionEventPayload {
 }
 
 /** Payload emitted after one speaker turn completes. */
-export type SessionTurnCompletedPayload = SessionTurnPayload & {
+export type SessionTurnCompletedPayload = SessionAttemptPayload & {
   usage: AgentUsage;
   aggregateUsage: SessionUsage;
   latencyMs: number;
@@ -308,7 +341,7 @@ export type SessionTurnCompletedPayload = SessionTurnPayload & {
 };
 
 /** Payload that keeps provider tool details scoped to their session turn. */
-export type SessionToolPayload = SessionTurnPayload & {
+export type SessionToolPayload = SessionAttemptPayload & {
   runtimePayload?: JsonObject;
 };
 
@@ -322,7 +355,7 @@ export type SessionStopPayload = SessionEventPayload & {
 };
 
 /** Payload emitted when one active speaker turn fails. */
-export type SessionFailurePayload = SessionTurnPayload & {
+export type SessionFailurePayload = SessionAttemptPayload & {
   reason: 'failed';
   detail?: string;
 };
@@ -332,8 +365,8 @@ export type SessionTurnFailedPayload = SessionFailurePayload & {
   platform: string;
 };
 
-/** Payload emitted when the session changes all remaining turns to a fallback platform. */
-export type SessionProviderFallbackPayload = SessionTurnPayload & {
+/** Payload emitted when the session switches providers. Its attemptId identifies the replacement. */
+export type SessionProviderFallbackPayload = SessionAttemptPayload & {
   fromPlatform: string;
   toPlatform: string;
   detail?: string;
@@ -354,9 +387,9 @@ export type SessionCompletedPayload = SessionEventPayload & {
 /** Typed events emitted by `MultiAgentSession.stream()`. */
 export type MultiAgentSessionEvent =
   | SessionPayloadEvent<'session_started', SessionStartedPayload>
-  | SessionPayloadEvent<'speaker_changed', SessionTurnPayload>
-  | SessionPayloadEvent<'turn_started', SessionTurnPayload>
-  | (SessionPayloadEvent<'token', SessionTurnPayload> & { content: string })
+  | SessionPayloadEvent<'speaker_changed', SessionAttemptPayload>
+  | SessionPayloadEvent<'turn_started', SessionAttemptPayload>
+  | (SessionPayloadEvent<'token', SessionAttemptPayload> & { content: string })
   | SessionPayloadEvent<'tool_call', SessionToolPayload>
   | SessionPayloadEvent<'tool_result', SessionToolPayload>
   | (SessionPayloadEvent<'turn_completed', SessionTurnCompletedPayload> & {
@@ -531,9 +564,10 @@ export class MultiAgentSession {
 
           const turn = turnsCompleted + 1;
           const turnId = this.idGenerator();
-          const turnPayload: SessionTurnPayload = {
+          const turnPayload: SessionAttemptPayload = {
             sessionId,
             turnId,
+            attemptId: turnId,
             speaker: speakerRef(speaker),
             round,
             turn,
@@ -559,14 +593,42 @@ export class MultiAgentSession {
           let output = '';
           let completion: AgentCompletionPayload | undefined;
           let turnFailure: string | undefined;
+          let attemptId = turnId;
           try {
             for (let attempt = 0; attempt < 2; attempt += 1) {
               const platform = activePlatform ?? speaker.platform;
               const agent = this.agentDefinition(speaker, platform);
+              const attemptPayload = { ...turnPayload, attemptId };
               output = '';
               completion = undefined;
               turnFailure = undefined;
+              const budget = this.options.attemptBudget;
+              const admission = budget
+                ? await budget.admit({
+                    tenant: structuredClone(this.tenant),
+                    sessionId,
+                    turnId,
+                    attemptId,
+                    agent: structuredClone(agent),
+                    round,
+                    turn,
+                  })
+                : undefined;
+              if (admission?.admitted === false) {
+                stopReason = 'cost_budget';
+                stopDetail = `Session attempt budget denied: ${admission.reason}`;
+                break outer;
+              }
+              if (admission) {
+                try {
+                  await admission.assertCurrent();
+                } catch (error) {
+                  await admission.finalize(undefined);
+                  throw error;
+                }
+              }
               try {
+                executionSignal.signal?.throwIfAborted();
                 const runInput = this.buildInput({
                   sessionId,
                   scenario: input.input,
@@ -581,7 +643,7 @@ export class MultiAgentSession {
                   runInput,
                   {
                     tenant: this.tenant,
-                    runId: turnId,
+                    runId: attemptId,
                     agentId: speaker.id,
                     signal: executionSignal.signal,
                     credentials: this.credentials,
@@ -604,7 +666,7 @@ export class MultiAgentSession {
                         type: 'token',
                         runId: turnId,
                         content: event.content,
-                        payload: turnPayload,
+                        payload: attemptPayload,
                       };
                       break;
                     case 'tool_call':
@@ -614,7 +676,7 @@ export class MultiAgentSession {
                         runId: turnId,
                         content: event.content,
                         payload: {
-                          ...turnPayload,
+                          ...attemptPayload,
                           ...(event.payload
                             ? { runtimePayload: event.payload }
                             : {}),
@@ -648,13 +710,15 @@ export class MultiAgentSession {
                 } else {
                   turnFailure ??= errorMessage(error);
                 }
+              } finally {
+                if (admission) await admission.finalize(completion);
               }
               if (!turnFailure || stopReason) break;
               yield {
                 type: 'turn_failed',
                 runId: turnId,
                 payload: {
-                  ...turnPayload,
+                  ...attemptPayload,
                   reason: 'failed',
                   platform,
                   detail: turnFailure,
@@ -666,11 +730,13 @@ export class MultiAgentSession {
                 attempt === 0
               ) {
                 activePlatform = this.fallbackPlatform;
+                attemptId = this.idGenerator();
                 yield {
                   type: 'provider_fallback',
                   runId: turnId,
                   payload: {
                     ...turnPayload,
+                    attemptId,
                     fromPlatform: platform,
                     toPlatform: activePlatform,
                     detail: turnFailure,
@@ -703,6 +769,7 @@ export class MultiAgentSession {
                 content: stopDetail ?? 'Session turn failed',
                 payload: {
                   ...turnPayload,
+                  attemptId,
                   reason: 'failed',
                   ...(stopDetail ? { detail: stopDetail } : {}),
                 },
@@ -748,6 +815,7 @@ export class MultiAgentSession {
             content: output,
             payload: {
               ...turnPayload,
+              attemptId,
               usage: reportedUsage,
               aggregateUsage: { ...usage },
               latencyMs:
@@ -1255,6 +1323,7 @@ function reduceSessionEvent(
       if (!next.turns[turnId]) {
         next.turns[turnId] = {
           turnId,
+          ...(event.payload.attemptId ? { attemptId: event.payload.attemptId } : {}),
           speaker: { ...speaker },
           round,
           turn,
@@ -1269,11 +1338,17 @@ function reduceSessionEvent(
     }
     case 'token': {
       const current = ensureTurn(next, event.payload);
+      if (event.payload.attemptId && current.attemptId !== event.payload.attemptId) {
+        return next;
+      }
       current.content += event.content;
       return next;
     }
     case 'turn_completed': {
       const current = ensureTurn(next, event.payload);
+      if (event.payload.attemptId && current.attemptId !== event.payload.attemptId) {
+        return next;
+      }
       current.content = event.content;
       current.status = 'completed';
       current.usage = { ...event.payload.usage };
@@ -1292,8 +1367,13 @@ function reduceSessionEvent(
     }
     case 'turn_failed':
       return next;
-    case 'provider_fallback':
+    case 'provider_fallback': {
+      const current = ensureTurn(next, event.payload);
+      if (event.payload.attemptId) current.attemptId = event.payload.attemptId;
+      else delete current.attemptId;
+      current.content = '';
       return next;
+    }
     case 'session_failed': {
       const current = ensureTurn(next, event.payload);
       current.status = 'failed';
@@ -1344,12 +1424,17 @@ function reduceSessionEvent(
 
 function ensureTurn(
   state: SessionViewState,
-  payload: SessionTurnPayload
+  payload: SessionAttemptPayload
 ): SessionTurnView {
   const current = state.turns[payload.turnId];
-  if (current) return current;
+  if (current) {
+    const copy = { ...current };
+    state.turns[payload.turnId] = copy;
+    return copy;
+  }
   const created: SessionTurnView = {
     turnId: payload.turnId,
+    ...(payload.attemptId ? { attemptId: payload.attemptId } : {}),
     speaker: { ...payload.speaker },
     round: payload.round,
     turn: payload.turn,

@@ -1,3 +1,4 @@
+import { runnerSessionExpiryMs } from "./timing.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Pool } from "pg";
@@ -38,8 +39,12 @@ export interface RunnerRepository {
     result: JsonValue | null,
     error: string | null,
   ): Promise<boolean>;
+  /** Atomically stop delivery for a pending or leased task and return its current state. */
+  cancel?(tenant: string, id: string): Promise<RunnerTask | undefined>;
   reap(): Promise<void>;
 }
+const sessionCutoff = `clock_timestamp() - INTERVAL '${runnerSessionExpiryMs} milliseconds'`;
+
 function camel<T>(row: Record<string, unknown>): T {
   return Object.fromEntries(
     Object.entries(row)
@@ -85,16 +90,18 @@ export class PostgresRunnerRepository implements RunnerRepository {
   }
   async register(tenant: string, r: RunnerRegistration, session: string) {
     const q = await this.pool.query(
-      `INSERT INTO ${this.runners} (id,tenant_id,name,capabilities,concurrency_limit,status,session_id) VALUES ($1,$2,$3,$4,$5,'online',$6)
-      ON CONFLICT (tenant_id,id) DO UPDATE SET name=$3,capabilities=$4,concurrency_limit=$5,status='online',session_id=$6,last_heartbeat=NOW()
-      WHERE ${this.runners}.status='offline' OR ${this.runners}.last_heartbeat < NOW()-INTERVAL '60 seconds' RETURNING id`,
+      `WITH registered AS (INSERT INTO ${this.runners} (id,tenant_id,name,capabilities,concurrency_limit,status,session_id) VALUES ($1,$2,$3,$4,$5,'online',$6)
+      ON CONFLICT (tenant_id,id) DO UPDATE SET name=$3,capabilities=$4,concurrency_limit=$5,status='online',session_id=$6,last_heartbeat=clock_timestamp()
+      WHERE ${this.runners}.status='offline' OR ${this.runners}.last_heartbeat <= ${sessionCutoff} RETURNING id),
+      released AS (${this.releaseWhere("tenant_id=$2 AND assigned_runner_id IN (SELECT id FROM registered)")})
+      SELECT id FROM registered`,
       [r.runnerId, tenant, r.name, r.capabilities, r.concurrencyLimit, session],
     );
     return q.rowCount === 1;
   }
   async heartbeat(tenant: string, id: string, session: string) {
     const q = await this.pool.query(
-      `UPDATE ${this.runners} SET last_heartbeat=NOW() WHERE tenant_id=$1 AND id=$2 AND session_id=$3 AND status='online' RETURNING id`,
+      `UPDATE ${this.runners} SET last_heartbeat=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND session_id=$3 AND status='online' AND last_heartbeat > ${sessionCutoff} RETURNING id`,
       [tenant, id, session],
     );
     return q.rowCount === 1;
@@ -161,7 +168,7 @@ export class PostgresRunnerRepository implements RunnerRepository {
     try {
       await c.query("BEGIN");
       const r = await c.query(
-        `SELECT * FROM ${this.runners} WHERE tenant_id=$1 AND id=$2 AND session_id=$3 AND status='online' AND last_heartbeat > NOW()-INTERVAL '60 seconds' FOR UPDATE`,
+        `SELECT * FROM ${this.runners} WHERE tenant_id=$1 AND id=$2 AND session_id=$3 AND status='online' AND last_heartbeat > ${sessionCutoff} FOR UPDATE`,
         [tenant, id, session],
       );
       if (!r.rows[0]) {
@@ -201,9 +208,13 @@ export class PostgresRunnerRepository implements RunnerRepository {
     error: string | null,
   ) {
     const q = await this.pool.query(
-      `UPDATE ${this.tasks} t SET status=$6,result=$7::jsonb,error=$8,lease_expires_at=NULL,updated_at=NOW()
-      WHERE t.tenant_id=$1 AND t.assigned_runner_id=$2 AND t.id=$4 AND t.lease_id=$5 AND t.status='leased' AND t.lease_expires_at>NOW()
-      AND EXISTS(SELECT 1 FROM ${this.runners} r WHERE r.tenant_id=$1 AND r.id=$2 AND r.session_id=$3 AND r.status='online') RETURNING t.id`,
+      `WITH session AS MATERIALIZED (
+        SELECT id FROM ${this.runners} WHERE tenant_id=$1 AND id=$2 AND session_id=$3 AND status='online'
+        AND last_heartbeat > ${sessionCutoff} FOR UPDATE
+      )
+      UPDATE ${this.tasks} t SET status=$6,result=$7::jsonb,error=$8,lease_expires_at=NULL,updated_at=NOW()
+      WHERE t.tenant_id=$1 AND t.assigned_runner_id=$2 AND t.id=$4 AND t.lease_id=$5 AND t.status='leased' AND t.lease_expires_at>clock_timestamp()
+      AND EXISTS(SELECT 1 FROM session) RETURNING t.id`,
       [
         tenant,
         runner,
@@ -217,13 +228,22 @@ export class PostgresRunnerRepository implements RunnerRepository {
     );
     return q.rowCount === 1;
   }
+  async cancel(tenant: string, id: string): Promise<RunnerTask | undefined> {
+    const q = await this.pool.query(
+      `UPDATE ${this.tasks} SET status='cancelled', lease_expires_at=NULL,
+      error=CASE WHEN status='leased' THEN 'Cancelled after leasing; execution outcome unknown' ELSE NULL END,
+      updated_at=NOW() WHERE tenant_id=$1 AND id=$2 AND status IN ('pending','leased') RETURNING *`,
+      [tenant, id],
+    );
+    return q.rows[0] ? camel(q.rows[0]) : this.get(tenant, id);
+  }
   async reap() {
     // Runner expiry and task release commit together; runner locks precede task locks as in claim/disconnect.
     const c = await this.pool.connect();
     try {
       await c.query("BEGIN");
       await c.query(
-        `UPDATE ${this.runners} SET status='offline' WHERE status='online' AND last_heartbeat < NOW()-INTERVAL '60 seconds'`,
+        `UPDATE ${this.runners} SET status='offline' WHERE status='online' AND last_heartbeat <= ${sessionCutoff}`,
       );
       await c.query(
         this.releaseWhere(

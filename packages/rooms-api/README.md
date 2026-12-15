@@ -5,18 +5,14 @@ package contains no database, runtime, or web-server choice: applications
 inject a `RoomService` and mount the returned Hono app in their preferred
 server.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/rooms-api@next
+npm install --save-exact @agentplat/rooms-api@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 ```ts
 import { createRoomsApp } from "@agentplat/rooms-api";
@@ -33,13 +29,22 @@ authenticator that resolves its verified identity to an AgentPlat
 
 ```ts
 const app = createRoomsApp({
+  profile: "enterprise",
   service,
   auth: async (request) => {
     const identity = await authenticateWithYourIdentityProvider(request);
-    return identity ? { tenantId: identity.tenantId } : null;
+    return identity ? { tenantId: identity.tenantId, actor: identity.actor } : null;
   },
 });
 ```
+
+The enterprise profile requires an explicit host authenticator at startup and
+requires a human, machine or system actor ID on authenticated routes. It binds
+approval request and decision actors to that identity. Supply the Room
+participant ID through the host's verified membership mapping. Injected route
+groups with their own authentication, such as runner routes, retain that
+boundary. Apply host authorization to the routes and resources you expose.
+See the [enterprise integration recipe](../../docs/getting-started/integration-controls.md).
 
 Successful API responses use `{ "data": ... }`; errors use
 `{ "error": { "code", "message", "details"? } }`. Tenant IDs supplied in
@@ -67,6 +72,14 @@ deployment.
 - `POST /approvals/:approvalId/expire` (authorized machine/system actor only)
 - `GET /rooms/:roomId/events` (optional `cursor` and `limit` for bounded pages)
 
+When native conversation reads are enabled through `conversations`:
+
+- `GET /rooms/:roomId/messages` accepts `threadId` or `rootsOnly=true`, with an
+  optional `limit` (1–200, default 50) and opaque `cursor`.
+- `GET /rooms/:roomId/messages/:messageId` looks up a message in that Room.
+
+Reuse the query filters when passing `nextCursor` as a query value.
+
 When an optional `RoomExecutionCoordinator` is injected:
 
 - `GET /rooms/:roomId/execution-sessions/:sessionId`
@@ -77,6 +90,31 @@ Applications may additionally inject an execution event stream to expose
 `GET /rooms/:roomId/execution-sessions/:sessionId/events/stream` using the
 versioned AgentPlat SSE envelope. Authenticated actor identity overrides any
 request-body participant identifier.
+
+### OpenAPI for message reads and execution
+
+Export a document matching the enabled routes. Local describes the default
+tenant header. Enterprise describes the reference bearer integration.
+
+```sh
+node --input-type=module -e '
+import { createRoomsOpenApi } from "@agentplat/rooms-api";
+console.log(JSON.stringify(createRoomsOpenApi({
+  profile: "enterprise",
+  conversations: true,
+  execution: true,
+}), null, 2));
+' > rooms.openapi.json
+python3 packages/rooms-api/examples/generate-python-client.py rooms.openapi.json rooms_client.py
+```
+
+The OpenAPI 3.1 document covers message lookup and paging, execution session
+lookup, intervention submission, and resume-by-sequence event reads.
+`executionEventStream: true` adds the optional SSE route when execution is
+enabled. The generator supports the JSON routes. The loopback transport test
+exercises message paging, authenticated intervention and event replay.
+Room lifecycle, writes outside the intervention route, approvals, Room event
+pages and other optional route groups still need machine-readable contracts.
 
 When an optional `AgentDefinitionRegistry` is injected:
 
@@ -146,35 +184,35 @@ the domain service, including participants, transcript, tasks, artifacts and
 versions, approvals, policy and memory context, runs, tool calls, child rooms,
 and ordered audit events.
 
-## Agent governance endpoints (source preview)
+## Agent governance endpoints (opt-in)
 
 The optional `agentGovernance` service exposes configuration reads, paged history
 and controlled operations under `/agents/:agentId/governance`. It authenticates
 raw requests independently; the development tenant header is not owner identity.
 See [governance configuration](../../docs/agent-governance/configuration.md).
 
-## Inception endpoints (source preview)
+## Inception endpoints (opt-in)
 
 The optional `agentInceptions` service adds intake and assessment history beneath
 `/rooms/:roomId/agents/:agentId/inceptions`. It independently authenticates raw
 requests and distinguishes submit, assess and read permissions. These endpoints
 never dispatch tasks. See [inception usage](../../docs/agent-governance/inceptions.md).
 
-## Attention signal endpoints (source preview)
+## Attention signal endpoints (opt-in)
 
 The optional `attentionSignals` service exposes candidate definitions/references,
 source observations, current coverage and worker operations under
 `/agents/:agentId/attention`. Raw-request authentication distinguishes owner,
 collector and worker permissions. See [signals](../../docs/agent-governance/signals.md).
 
-## Execution limit endpoints (source preview)
+## Execution limit endpoints (opt-in)
 
 The optional `executionLimits` service publishes/reads immutable limit candidates
 under `/agents/:agentId/execution-limits`. Owner-only staged activation uses the
 existing authenticated governance operations endpoint. No refund or effect-settlement
 endpoint accepts unverified claims. See [execution](../../docs/agent-governance/execution.md).
 
-## Qualified purpose mission endpoints (source preview)
+## Qualified purpose mission endpoints (opt-in)
 
 The optional `purposeMissions` service exposes authenticated issue, revise, cancel,
 evaluate, outcome review and history under `/agents/:agentId/purpose-missions/:missionId`.

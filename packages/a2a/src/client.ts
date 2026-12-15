@@ -36,25 +36,63 @@ import {
   states,
   terminal,
 } from "./internal.js";
+/** Time budgets for a streaming RPC. Idle time counts while waiting for body bytes. */
+export interface A2AStreamTimeouts {
+  /** Maximum wait for response headers, in milliseconds. */
+  connectionMs?: number;
+  /** Maximum wait for the next response bytes, in milliseconds. */
+  idleMs?: number;
+  /** Maximum elapsed time from request dispatch, in milliseconds. */
+  totalMs?: number;
+}
+
 export interface A2ANetworkPolicy {
   /** Exact destination admission, including DNS/egress policy, for every HTTP request. */
   allow(url: URL, purpose: "card" | "rpc" | "artifact"): Promise<boolean>;
   credentials(url: URL): Promise<Record<string, string>>;
   fetch?: typeof fetch;
+  /** Total time for unary requests. Also the fallback budget for streams when explicitly set. */
   timeoutMs?: number;
+  /** Optional header timeout for all requests. */
+  connectionTimeoutMs?: number;
+  /** Budgets for sending a new task over a stream. */
+  streamTimeouts?: A2AStreamTimeouts;
+  /** Budgets for subscribing to an existing task. */
+  subscriptionTimeouts?: A2AStreamTimeouts;
   maximumResponseBytes?: number;
 }
+
 export function createA2AFetch(
   policy: A2ANetworkPolicy,
   purpose: "card" | "rpc" | "artifact",
 ): typeof fetch {
+  return createTransportFetch(policy, purpose);
+}
+
+function createTransportFetch(
+  policy: A2ANetworkPolicy,
+  purpose: "card" | "rpc" | "artifact",
+  stream?: A2AStreamTimeouts,
+): typeof fetch {
   const allow = policy.allow.bind(policy),
     credentials = policy.credentials.bind(policy),
     fetchImpl = policy.fetch ?? globalThis.fetch;
-  const timeout = policy.timeoutMs ?? 30_000,
-    maximum = policy.maximumResponseBytes ?? 10_485_760;
+  const fallback = policy.timeoutMs ?? 30_000;
+  const connectionMs =
+    stream?.connectionMs ?? policy.connectionTimeoutMs ?? fallback;
+  const idleMs = stream ? (stream.idleMs ?? fallback) : undefined;
+  const totalMs = stream ? (stream.totalMs ?? policy.timeoutMs) : fallback;
+  const maximum = policy.maximumResponseBytes ?? 10_485_760;
+  for (const limit of [connectionMs, idleMs, totalMs]) {
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || limit < 0 || limit > 2_147_483_647)
+    )
+      throw new RangeError("Invalid A2A timeout");
+  }
   return async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
+    const request = input instanceof Request ? input : undefined;
+    const url = new URL(request?.url ?? String(input));
     if (
       url.protocol !== "https:" ||
       url.username ||
@@ -63,49 +101,101 @@ export function createA2AFetch(
       !(await allow(new URL(url), purpose))
     )
       throw new Error("destination_denied");
-    const headers = new Headers(
-      input instanceof Request ? input.headers : undefined,
-    );
+    const headers = new Headers(request?.headers);
     new Headers(init?.headers).forEach((v, k) => headers.set(k, v));
     Object.entries(await credentials(new URL(url))).forEach(([k, v]) =>
       headers.set(k, v),
     );
-    const response = await fetchImpl(input, {
-      ...init,
-      headers,
-      redirect: "error",
-      signal: AbortSignal.any([
-        ...(init?.signal ? [init.signal] : []),
-        AbortSignal.timeout(timeout),
-      ]),
-    });
-    if (response.status >= 300 && response.status < 400)
-      throw new Error("redirect_denied");
-    if (!response.body) return response;
+    const budget = new AbortController();
+    const caller = init?.signal ?? request?.signal;
+    const signal = caller
+      ? AbortSignal.any([caller, budget.signal])
+      : budget.signal;
+    const setBudget = (ms: number | undefined, reason: string) =>
+      ms === undefined
+        ? undefined
+        : setTimeout(() => budget.abort(new Error(reason)), ms);
+    const connection = setBudget(connectionMs, "connection_timeout");
+    const total = setBudget(totalMs, "response_timeout");
+    let response: Response;
+    try {
+      signal.throwIfAborted();
+      response = await fetchImpl(input, {
+        ...init,
+        headers,
+        redirect: "error",
+        signal,
+      });
+      if (signal.aborted || (response.status >= 300 && response.status < 400)) {
+        void response.body?.cancel().catch(() => {});
+        signal.throwIfAborted();
+        throw new Error("redirect_denied");
+      }
+    } catch (error) {
+      clearTimeout(total);
+      throw error;
+    } finally {
+      clearTimeout(connection);
+    }
+    if (!response.body) {
+      clearTimeout(total);
+      return response;
+    }
+    total?.unref?.();
     const reader = response.body.getReader();
     let bytes = 0;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: () => void;
+    const cleanup = () => {
+      clearTimeout(total);
+      clearTimeout(idle);
+      signal.removeEventListener("abort", onAbort);
+    };
     return new Response(
-      new ReadableStream({
-        async pull(controller) {
-          try {
-            const next = await reader.read();
-            if (next.done) {
-              controller.close();
-              return;
+      new ReadableStream(
+        {
+          start(controller) {
+            onAbort = () => {
+              cleanup();
+              controller.error(signal.reason);
+              void reader.cancel(signal.reason).catch(() => {});
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+          },
+          async pull(controller) {
+            total?.ref?.();
+            idle = setBudget(idleMs, "response_idle_timeout");
+            try {
+              const next = await reader.read();
+              if (signal.aborted) return;
+              if (next.done) {
+                cleanup();
+                controller.close();
+                return;
+              }
+              bytes += next.value.byteLength;
+              if (bytes > maximum) {
+                cleanup();
+                controller.error(new Error("response_too_large"));
+                void reader.cancel().catch(() => {});
+                return;
+              }
+              controller.enqueue(next.value);
+            } catch (error) {
+              cleanup();
+              if (!signal.aborted) controller.error(error);
+            } finally {
+              clearTimeout(idle);
+              total?.unref?.();
             }
-            bytes += next.value.byteLength;
-            if (bytes > maximum) {
-              await reader.cancel();
-              controller.error(new Error("response_too_large"));
-              return;
-            }
-            controller.enqueue(next.value);
-          } catch (error) {
-            controller.error(error);
-          }
+          },
+          cancel(reason) {
+            cleanup();
+            return reader.cancel(reason);
+          },
         },
-        cancel: (reason) => reader.cancel(reason),
-      }),
+        { highWaterMark: 0 },
+      ),
       {
         status: response.status,
         statusText: response.statusText,
@@ -232,6 +322,8 @@ export class A2AClient {
   readonly #store: A2AStateStore;
   readonly #cardFetch: typeof fetch;
   readonly #rpcFetch: typeof fetch;
+  readonly #streamFetch: typeof fetch;
+  readonly #subscriptionFetch: typeof fetch;
   readonly #authorize: A2AClientOptions["authorize"];
   constructor(options: A2AClientOptions) {
     this.#principal = structuredClone(options.principal);
@@ -243,6 +335,16 @@ export class A2AClient {
     };
     this.#cardFetch = createA2AFetch(options.network, "card");
     this.#rpcFetch = createA2AFetch(options.network, "rpc");
+    this.#streamFetch = createTransportFetch(
+      options.network,
+      "rpc",
+      options.network.streamTimeouts ?? {},
+    );
+    this.#subscriptionFetch = createTransportFetch(
+      options.network,
+      "rpc",
+      options.network.subscriptionTimeouts ?? {},
+    );
     this.#authorize = options.authorize;
   }
   #scope(entryId: string) {
@@ -263,10 +365,10 @@ export class A2AClient {
     )
       throw new Error("execution_denied");
   }
-  async #connect(card: Json) {
+  async #connect(card: Json, fetchImpl = this.#rpcFetch) {
     const parsed = parseCard(card);
     return new ClientFactory({
-      transports: [new JsonRpcTransportFactory({ fetchImpl: this.#rpcFetch })],
+      transports: [new JsonRpcTransportFactory({ fetchImpl })],
     }).createFromAgentCard({
       ...parsed.card,
       supportedInterfaces: [parsed.transport],
@@ -373,7 +475,6 @@ export class A2AClient {
       const prior = await this.#store.get(scope, value.operationId);
       if (!prior) throw new Error("operation_missing");
       const old = prior.value as unknown as A2ADelegation;
-      if (old.task && terminal(old.task.state)) return old;
       if (
         old.task &&
         value.task &&
@@ -381,6 +482,7 @@ export class A2AClient {
           old.task.contextId !== value.task.contextId)
       )
         throw new Error("correlation_mismatch");
+      if (old.task && terminal(old.task.state)) return old;
       if (
         await this.#store.compareAndSet(
           scope,
@@ -425,7 +527,7 @@ export class A2AClient {
       return;
     }
     try {
-      const client = await this.#connect(value.card);
+      const client = await this.#connect(value.card, this.#streamFetch);
       for await (const event of client.sendMessageStream(
         this.#params(prepared.input, value),
       )) {
@@ -526,7 +628,7 @@ export class A2AClient {
     value = await this.reconcile(entryId, operationId);
     yield value;
     if (value.task && terminal(value.task.state)) return;
-    const client = await this.#connect(value.card);
+    const client = await this.#connect(value.card, this.#subscriptionFetch);
     try {
       for await (const event of client.resubscribeTask(
         SubscribeToTaskRequest.fromJSON({ id: value.task!.taskId }),

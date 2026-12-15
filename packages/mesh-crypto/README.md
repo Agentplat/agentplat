@@ -3,18 +3,14 @@
 Provider-neutral Web Crypto contracts for hashing, signing and verifying
 AgentPlat Mesh envelopes.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/mesh-crypto@next
+npm install --save-exact @agentplat/mesh-crypto@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The Alpha 1 implementation provides:
 

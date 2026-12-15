@@ -57,6 +57,49 @@ const successOutcomes = new Set<ProcessStageOutcomeV1>([
   "approved",
 ]);
 
+class ProcessRunChangedError extends WorkflowValidationErrorV1 {
+  constructor() {
+    super("process run changed concurrently");
+  }
+}
+
+class SignalInbox {
+  #signalsByMatch?: Map<string, ProcessSignalV1[]>;
+
+  constructor(
+    readonly run: ProcessRunV1,
+    readonly load: () => Promise<ProcessSignalV1[]>,
+  ) {}
+
+  async take(
+    stage: Extract<ProcessStageV1, { kind: "await_signal" }>,
+  ): Promise<ProcessSignalV1 | undefined> {
+    if (!this.#signalsByMatch) {
+      const consumed = new Set(
+        this.run.stageStates.map((state) => state.consumedSignalId),
+      );
+      const signals = await this.load();
+      this.#signalsByMatch = new Map();
+      // Keep store delivery order and remove the earliest matching signal in O(1).
+      for (const signal of signals.slice().reverse()) {
+        if (consumed.has(signal.signalId)) continue;
+        const key = signalMatchKey(signal);
+        const matches = this.#signalsByMatch.get(key);
+        if (matches) matches.push(signal);
+        else this.#signalsByMatch.set(key, [signal]);
+      }
+    }
+    return this.#signalsByMatch.get(signalMatchKey(stage))?.pop();
+  }
+}
+
+function signalMatchKey(input: {
+  readonly signalType: string;
+  readonly correlationKey?: string;
+}): string {
+  return `${input.signalType}\0${input.correlationKey ?? ""}`;
+}
+
 /** Test-oriented V1 store. It makes no restart or cross-process durability claim. */
 export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
   readonly #taskDefinitions = new Map<string, TaskDefinitionV1>();
@@ -234,6 +277,28 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
   }
 
   async createProcessRun(run: ProcessRunV1): Promise<boolean> {
+    return this.#createProcessRun(run);
+  }
+
+  async createProcessRunWithStart(
+    run: ProcessRunV1,
+    operation: WorkflowOperationRecordV1,
+  ): Promise<boolean> {
+    if (
+      operation.operationKind !== "start" ||
+      operation.tenantId !== run.tenantId ||
+      operation.runId !== run.runId ||
+      run.revision !== 0 ||
+      operation.pending
+    )
+      fail("invalid workflow start receipt");
+    const key = operationRecordKey(operation);
+    if (this.#operations.has(key) || !this.#createProcessRun(run)) return false;
+    this.#operations.set(key, cloneFrozen(operation));
+    return true;
+  }
+
+  #createProcessRun(run: ProcessRunV1): boolean {
     validateProcessRunV1(run);
     const key = runKey(run.tenantId, run.runId);
     if (this.#runs.has(key)) return false;
@@ -273,6 +338,9 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
     readonly expectedRevision: number;
     readonly expectedStateDigest: WorkflowDigestV1;
     readonly run: ProcessRunV1;
+    readonly expectedSignalCount?: number;
+    readonly operation?: WorkflowOperationRecordV1;
+    readonly operationLimit?: number;
   }): Promise<boolean> {
     validateProcessRunV1(input.run);
     const key = runKey(input.run.tenantId, input.run.runId);
@@ -284,6 +352,31 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
       input.run.revision !== input.expectedRevision + 1
     )
       return false;
+    if (
+      input.expectedSignalCount !== undefined &&
+      this.#retainedSignals(input.run.tenantId, input.run.runId).length !==
+        input.expectedSignalCount
+    )
+      return false;
+    if (input.operation) {
+      const operation = input.operation;
+      if (
+        operation.pending ||
+        operation.tenantId !== input.run.tenantId ||
+        operation.runId !== input.run.runId
+      )
+        fail("workflow operation does not match the process transition");
+      const key = operationRecordKey(operation);
+      const pending = this.#operations.get(key);
+      if (pending) {
+        assertSameOperation(pending, operation);
+        if (!pending.pending) return false;
+      } else {
+        if (input.operationLimit === undefined) return false;
+        this.#assertOperationCapacity(operation, input.operationLimit);
+      }
+      this.#operations.set(key, cloneFrozen(operation));
+    }
     this.#runs.set(key, cloneFrozen(input.run));
     return true;
   }
@@ -301,34 +394,84 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
   }
 
   async saveOperation(record: WorkflowOperationRecordV1): Promise<boolean> {
-    const key = operationKey(
-      record.tenantId,
-      record.operationKind,
-      record.idempotencyKey,
-    );
+    const key = operationRecordKey(record);
     const current = this.#operations.get(key);
     if (current) {
-      if (
-        current.requestDigest !== record.requestDigest ||
-        current.runId !== record.runId
-      )
-        conflict(
-          "workflow idempotency identity was reused with another request",
-        );
-      return false;
+      assertSameOperation(current, record);
+      if (!current.pending || record.pending) return false;
     }
     this.#operations.set(key, cloneFrozen(record));
     return true;
   }
 
   async countOperations(tenantId: string, runId: string): Promise<number> {
+    return this.#retainedOperations(tenantId, runId).length;
+  }
+
+  #retainedOperations(
+    tenantId: string,
+    runId: string,
+  ): WorkflowOperationRecordV1[] {
     return [...this.#operations.values()].filter(
       (operation) =>
         operation.tenantId === tenantId && operation.runId === runId,
-    ).length;
+    );
+  }
+
+  async reserveOperation(
+    operation: WorkflowOperationRecordV1,
+    maximumRetainedOperations: number,
+    signal?: {
+      readonly value: ProcessSignalV1;
+      readonly maximumRetainedSignals: number;
+    },
+  ): Promise<"reserved" | "pending" | "replayed"> {
+    if (
+      signal &&
+      (operation.operationKind !== "signal" ||
+        signal.value.tenantId !== operation.tenantId ||
+        signal.value.runId !== operation.runId)
+    )
+      fail("workflow signal does not match the operation");
+    const key = operationRecordKey(operation);
+    const current = this.#operations.get(key);
+    if (current) {
+      assertSameOperation(current, operation);
+      return current.pending ? "pending" : "replayed";
+    }
+    this.#assertOperationCapacity(operation, maximumRetainedOperations);
+    if (signal) this.#appendSignal(signal.value, signal.maximumRetainedSignals);
+    this.#operations.set(key, cloneFrozen({ ...operation, pending: true }));
+    return "reserved";
+  }
+
+  #assertOperationCapacity(
+    operation: WorkflowOperationRecordV1,
+    maximumRetainedOperations: number,
+  ): void {
+    const retained = this.#retainedOperations(
+      operation.tenantId,
+      operation.runId,
+    );
+    if (
+      retained.length >= maximumRetainedOperations &&
+      !(
+        operation.operationKind === "cancel" &&
+        retained.length === maximumRetainedOperations &&
+        !retained.some((candidate) => candidate.operationKind === "cancel")
+      )
+    )
+      fail("workflow retained operation limit exceeded");
   }
 
   async appendSignal(signal: ProcessSignalV1): Promise<"created" | "replayed"> {
+    return this.#appendSignal(signal);
+  }
+
+  #appendSignal(
+    signal: ProcessSignalV1,
+    maximumRetainedSignals?: number,
+  ): "created" | "replayed" {
     validateProcessSignalV1(signal);
     const key = signalKey(signal.tenantId, signal.runId, signal.signalId);
     const current = this.#signals.get(key);
@@ -337,6 +480,12 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
         conflict("workflow signal identity was reused with different bytes");
       return "replayed";
     }
+    if (
+      maximumRetainedSignals !== undefined &&
+      this.#retainedSignals(signal.tenantId, signal.runId).length >=
+        maximumRetainedSignals
+    )
+      fail("workflow retained signal limit exceeded");
     this.#signals.set(key, cloneFrozen(signal));
     return "created";
   }
@@ -345,16 +494,23 @@ export class InMemoryWorkflowStoreV1 implements WorkflowStoreV1 {
     tenantId: string,
     runId: string,
   ): Promise<ProcessSignalV1[]> {
-    return [...this.#signals.values()]
-      .filter(
-        (signal) => signal.tenantId === tenantId && signal.runId === runId,
-      )
+    return this.#retainedSignals(tenantId, runId)
       .sort((left, right) =>
         left.receivedAt === right.receivedAt
           ? left.signalId.localeCompare(right.signalId)
           : left.receivedAt.localeCompare(right.receivedAt),
       )
       .map((signal) => cloneWorkflowV1(signal));
+  }
+
+  #retainedSignals(tenantId: string, runId: string): ProcessSignalV1[] {
+    return [...this.#signals.values()].filter(
+      (signal) => signal.tenantId === tenantId && signal.runId === runId,
+    );
+  }
+
+  async countSignals(tenantId: string, runId: string): Promise<number> {
+    return this.#retainedSignals(tenantId, runId).length;
   }
 }
 
@@ -410,43 +566,58 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
   async start(input: StartProcessInputV1): Promise<ProcessOperationResultV1> {
     return this.#withLock(input.tenantId, input.runId, async () => {
       validateStartInput(input);
-      const requestDigestValue = requestDigest("start", input);
-      const replay = await this.#replay(
-        input.tenantId,
-        "start",
-        input.idempotencyKey,
-        requestDigestValue,
-        input.runId,
+      const operation = operationRecord("start", input);
+      const replay = await this.#replay(operation);
+      const atomicStart = this.store.createProcessRunWithStart?.bind(
+        this.store,
       );
-      if (replay) return replay;
+      if (replay && (!atomicStart || replay.run.revision !== 0)) return replay;
       const definition = await this.#definition(
         input.tenantId,
         input.processId,
         input.processVersion,
       );
-      await this.#assertOperationCapacity(
-        definition,
-        input.tenantId,
-        input.runId,
-      );
       await this.#preflightDefinition(input.tenantId, definition);
       const initial = createInitialProcessRunV1(definition, input);
-      if (!(await this.store.createProcessRun(initial)))
-        conflict("process run already exists");
-      const run = await this.#advanceCurrent(
-        definition,
-        initial,
-        input.logicalTime,
-        definition.limits.maximumTransitionsPerAdvance,
-      );
-      await this.store.saveOperation({
-        tenantId: input.tenantId,
-        operationKind: "start",
-        idempotencyKey: input.idempotencyKey,
-        requestDigest: requestDigestValue,
-        runId: input.runId,
-      });
-      return frozenResult("applied", run);
+      let created = false;
+      let current = initial;
+      if (atomicStart) {
+        if (!replay) created = await atomicStart(initial, operation);
+        if (!created) {
+          const existing = replay ?? (await this.#replay(operation));
+          if (!existing) conflict("process run already exists");
+          if (existing.run.revision !== 0) return existing;
+          if (existing.run.stateDigest !== initial.stateDigest)
+            conflict("retained start does not bind the initial process state");
+          current = existing.run;
+        }
+      } else {
+        await this.#assertOperationCapacity(
+          definition,
+          input.tenantId,
+          input.runId,
+        );
+        created = await this.store.createProcessRun(initial);
+        if (!created) conflict("process run already exists");
+      }
+      try {
+        const run = await this.#advanceCurrent(
+          definition,
+          current,
+          input.logicalTime,
+          definition.limits.maximumTransitionsPerAdvance,
+          { forceCommit: Boolean(atomicStart) },
+        );
+        if (!atomicStart) await this.store.saveOperation(operation);
+        return frozenResult(created ? "applied" : "replayed", run);
+      } catch (error) {
+        if (!atomicStart || !(error instanceof ProcessRunChangedError))
+          throw error;
+        const latest = await this.#run(input.tenantId, input.runId);
+        if (latest.revision === 0 || latest.updatedAt !== input.logicalTime)
+          throw error;
+        return frozenResult("replayed", latest);
+      }
     });
   }
 
@@ -454,26 +625,15 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     return this.#withLock(input.tenantId, input.runId, async () => {
       validateMutationIdentity(input);
       time(input.logicalTime, "logicalTime");
-      const requestDigestValue = requestDigest("signal-operation", input);
-      const replay = await this.#replay(
-        input.tenantId,
-        "signal",
-        input.idempotencyKey,
-        requestDigestValue,
-        input.runId,
-      );
-      if (replay) return replay;
+      const operation = operationRecord("signal", input, "signal-operation");
+      const existing = await this.#retainedOperation(operation);
+      if (existing && !existing.pending) return this.#replayed(operation);
       const current = await this.#run(input.tenantId, input.runId);
-      assertTimeNotBefore(input.logicalTime, current.updatedAt);
+      const logicalTime = operationTime(input.logicalTime, current, existing);
       const definition = await this.#definition(
         current.tenantId,
         current.processId,
         current.processVersion,
-      );
-      await this.#assertOperationCapacity(
-        definition,
-        input.tenantId,
-        input.runId,
       );
       const signal = createProcessSignalV1({
         ...input.signal,
@@ -485,13 +645,36 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
           .byteLength > definition.limits.maximumSignalBytes
       )
         fail("workflow signal exceeds the definition byte limit");
-      const signals = await this.store.listSignals(input.tenantId, input.runId);
-      if (
-        !signals.some((candidate) => candidate.signalId === signal.signalId) &&
-        signals.length >= definition.limits.maximumRetainedSignals
-      )
-        fail("workflow retained signal limit exceeded");
-      await this.store.appendSignal(signal);
+      const bounded = Boolean(this.store.reserveOperation);
+      if (this.store.reserveOperation) {
+        const admission = await this.store.reserveOperation(
+          operation,
+          definition.limits.maximumRetainedOperations,
+          {
+            value: signal,
+            maximumRetainedSignals: definition.limits.maximumRetainedSignals,
+          },
+        );
+        if (admission === "replayed") return this.#replayed(operation);
+      } else {
+        await this.#assertOperationCapacity(
+          definition,
+          input.tenantId,
+          input.runId,
+        );
+        const signals = await this.store.listSignals(
+          input.tenantId,
+          input.runId,
+        );
+        if (
+          !signals.some(
+            (candidate) => candidate.signalId === signal.signalId,
+          ) &&
+          signals.length >= definition.limits.maximumRetainedSignals
+        )
+          fail("workflow retained signal limit exceeded");
+        await this.store.appendSignal(signal);
+      }
       let prepared = current;
       const trigger = definition.cancellationTriggers?.find(
         (candidate) =>
@@ -505,22 +688,20 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
           current,
           input.operationId,
           trigger.reasonCode,
-          input.logicalTime,
+          logicalTime,
         );
       const run = await this.#advanceCurrent(
         definition,
         prepared,
-        input.logicalTime,
+        logicalTime,
         definition.limits.maximumTransitionsPerAdvance,
-        prepared !== current,
+        {
+          forceCommit: prepared !== current,
+          operation: bounded ? operation : undefined,
+        },
       );
-      await this.store.saveOperation({
-        tenantId: input.tenantId,
-        operationKind: "signal",
-        idempotencyKey: input.idempotencyKey,
-        requestDigest: requestDigestValue,
-        runId: input.runId,
-      });
+      if (!bounded || run.revision === current.revision)
+        await this.store.saveOperation(operation);
       return frozenResult("applied", run);
     });
   }
@@ -530,27 +711,18 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
       validateMutationIdentity(input);
       token(input.reasonCode, "reasonCode");
       time(input.logicalTime, "logicalTime");
-      const requestDigestValue = requestDigest("cancel", input);
-      const replay = await this.#replay(
-        input.tenantId,
-        "cancel",
-        input.idempotencyKey,
-        requestDigestValue,
-        input.runId,
-      );
-      if (replay) return replay;
+      const operation = operationRecord("cancel", input);
+      const existing = await this.#retainedOperation(operation);
+      if (existing && !existing.pending) return this.#replayed(operation);
       const current = await this.#run(input.tenantId, input.runId);
-      assertTimeNotBefore(input.logicalTime, current.updatedAt);
+      const logicalTime = operationTime(input.logicalTime, current, existing);
       const definition = await this.#definition(
         current.tenantId,
         current.processId,
         current.processVersion,
       );
-      await this.#assertOperationCapacity(
-        definition,
-        input.tenantId,
-        input.runId,
-      );
+      const admission = await this.#reserveOperation(definition, operation);
+      if (admission === "replayed") return this.#replayed(operation);
       const prepared = terminalRun(current.status)
         ? current
         : cancelDraft(
@@ -558,7 +730,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
             current,
             input.operationId,
             input.reasonCode,
-            input.logicalTime,
+            logicalTime,
           );
       const run =
         prepared === current
@@ -566,17 +738,15 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
           : await this.#advanceCurrent(
               definition,
               prepared,
-              input.logicalTime,
+              logicalTime,
               definition.limits.maximumTransitionsPerAdvance,
-              true,
+              {
+                forceCommit: true,
+                operation: admission ? operation : undefined,
+              },
             );
-      await this.store.saveOperation({
-        tenantId: input.tenantId,
-        operationKind: "cancel",
-        idempotencyKey: input.idempotencyKey,
-        requestDigest: requestDigestValue,
-        runId: input.runId,
-      });
+      if (!admission || run.revision === current.revision)
+        await this.store.saveOperation(operation);
       return frozenResult("applied", run);
     });
   }
@@ -593,48 +763,53 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
           input.maximumTransitions < 1)
       )
         fail("maximumTransitions is invalid");
-      const requestDigestValue = requestDigest("advance", input);
-      const replay = await this.#replay(
-        input.tenantId,
-        "advance",
-        input.idempotencyKey,
-        requestDigestValue,
-        input.runId,
-      );
-      if (replay) return replay;
+      if (
+        input.retainNoProgress !== undefined &&
+        input.retainNoProgress !== false
+      )
+        fail("retainNoProgress is invalid");
+      const operation = operationRecord("advance", input);
+      const existing = await this.#retainedOperation(operation);
+      if (existing && !existing.pending) return this.#replayed(operation);
       const current = await this.#run(input.tenantId, input.runId);
-      assertTimeNotBefore(input.logicalTime, current.updatedAt);
+      const logicalTime = operationTime(input.logicalTime, current, existing);
       const definition = await this.#definition(
         current.tenantId,
         current.processId,
         current.processVersion,
       );
-      await this.#assertOperationCapacity(
-        definition,
-        input.tenantId,
-        input.runId,
-      );
+      const poll = input.retainNoProgress === false;
+      const admitOnChange = poll && !existing;
+      const admission = admitOnChange
+        ? undefined
+        : await this.#reserveOperation(definition, operation);
+      if (admission === "replayed") return this.#replayed(operation);
       const maximum = Math.min(
         input.maximumTransitions ??
           definition.limits.maximumTransitionsPerAdvance,
         definition.limits.maximumTransitionsPerAdvance,
       );
-      const run = terminalRun(current.status)
-        ? current
-        : await this.#advanceCurrent(
-            definition,
-            current,
-            input.logicalTime,
-            maximum,
-          );
-      await this.store.saveOperation({
-        tenantId: input.tenantId,
-        operationKind: "advance",
-        idempotencyKey: input.idempotencyKey,
-        requestDigest: requestDigestValue,
-        runId: input.runId,
-      });
-      return frozenResult("applied", run);
+      try {
+        const run = await this.#advanceCurrent(
+          definition,
+          current,
+          logicalTime,
+          maximum,
+          { operation, admitOnChange },
+        );
+        const changed = run.revision !== current.revision;
+        if (
+          (!changed && !admitOnChange) ||
+          (changed && !this.store.reserveOperation)
+        )
+          await this.store.saveOperation(operation);
+        return frozenResult("applied", run);
+      } catch (error) {
+        if (!(error instanceof ProcessRunChangedError)) throw error;
+        const replay = await this.#replay(operation);
+        if (replay) return replay;
+        throw error;
+      }
     });
   }
 
@@ -651,60 +826,127 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     current: ProcessRunV1,
     logicalTime: string,
     maximumTransitions: number,
-    forceCommit = false,
+    options: {
+      readonly forceCommit?: boolean;
+      readonly operation?: WorkflowOperationRecordV1;
+      readonly admitOnChange?: boolean;
+    } = {},
   ): Promise<ProcessRunV1> {
-    if (terminalRun(current.status)) return current;
-    let draft = cloneWorkflowV1(current);
-    let transitions = 0;
-    if (
-      Date.parse(logicalTime) - Date.parse(current.createdAt) >
-      definition.limits.maximumRunDurationMs
-    ) {
-      for (const state of draft.stageStates)
-        if (state.status !== "terminal")
-          terminal(
-            state,
-            "timed_out",
-            logicalTime,
-            "process_duration_exceeded",
+    let snapshot: ProcessSignalV1[] | undefined;
+    let effectCapacity: Promise<void> | undefined;
+    const checkEffectCapacity = options.admitOnChange
+      ? () =>
+          (effectCapacity ??= this.#assertOperationCapacity(
+            definition,
+            current.tenantId,
+            current.runId,
+          ))
+      : undefined;
+    for (;;) {
+      const draft = cloneWorkflowV1(current);
+      const inbox = new SignalInbox(
+        current,
+        async () =>
+          (snapshot ??= await this.store.listSignals(
+            current.tenantId,
+            current.runId,
+          )),
+      );
+      if (!terminalRun(draft.status)) {
+        if (
+          Date.parse(logicalTime) - Date.parse(current.createdAt) >
+          definition.limits.maximumRunDurationMs
+        ) {
+          for (const state of draft.stageStates)
+            if (state.status !== "terminal")
+              terminal(
+                state,
+                "timed_out",
+                logicalTime,
+                "process_duration_exceeded",
+              );
+          (draft as Mutable<ProcessRunV1>).status = "failed";
+        } else {
+          for (
+            let transitions = 0;
+            transitions < maximumTransitions && !terminalRun(draft.status);
+            transitions++
+          ) {
+            if (
+              !(await this.#transitionOne(
+                definition,
+                draft,
+                logicalTime,
+                inbox,
+                checkEffectCapacity,
+              ))
+            )
+              break;
+            activateStages(definition, draft, logicalTime);
+            settleRunStatus(definition, draft);
+          }
+          activateStages(definition, draft, logicalTime);
+          settleRunStatus(definition, draft);
+        }
+      }
+      if (!options.forceCommit && sameRunBody(current, draft)) {
+        if (
+          !snapshot ||
+          !this.store.countSignals ||
+          (await this.store.countSignals(current.tenantId, current.runId)) ===
+            snapshot.length
+        )
+          return current;
+      } else {
+        if (options.admitOnChange && !this.store.reserveOperation)
+          await this.#assertOperationCapacity(
+            definition,
+            current.tenantId,
+            current.runId,
           );
-      (draft as Mutable<ProcessRunV1>).status = "failed";
-      return this.#commitDraft(current, draft, logicalTime);
+        const next = finalizeRun(draft, current.revision + 1, logicalTime);
+        if (
+          await this.store.compareAndSetProcessRun({
+            expectedRevision: current.revision,
+            expectedStateDigest: current.stateDigest,
+            run: next,
+            ...(snapshot ? { expectedSignalCount: snapshot.length } : {}),
+            ...(options.operation && this.store.reserveOperation
+              ? { operation: options.operation }
+              : {}),
+            ...(options.admitOnChange && this.store.reserveOperation
+              ? { operationLimit: definition.limits.maximumRetainedOperations }
+              : {}),
+          })
+        )
+          return next;
+      }
+      if (!snapshot) throw new ProcessRunChangedError();
+      const latest = await this.#run(current.tenantId, current.runId);
+      if (
+        latest.revision !== current.revision ||
+        latest.stateDigest !== current.stateDigest
+      )
+        throw new ProcessRunChangedError();
+      const updated = await this.store.listSignals(
+        current.tenantId,
+        current.runId,
+      );
+      if (
+        updated.length <= snapshot.length ||
+        updated.length > definition.limits.maximumRetainedSignals
+      )
+        throw new ProcessRunChangedError();
+      snapshot = updated;
     }
-    while (transitions < maximumTransitions && !terminalRun(draft.status)) {
-      const changed = await this.#transitionOne(definition, draft, logicalTime);
-      if (!changed) break;
-      transitions += 1;
-      activateStages(definition, draft, logicalTime);
-      settleRunStatus(definition, draft);
-    }
-    activateStages(definition, draft, logicalTime);
-    settleRunStatus(definition, draft);
-    if (!forceCommit && sameRunBody(current, draft)) return current;
-    return this.#commitDraft(current, draft, logicalTime);
-  }
-
-  async #commitDraft(
-    current: ProcessRunV1,
-    draft: ProcessRunV1,
-    logicalTime: string,
-  ): Promise<ProcessRunV1> {
-    const next = finalizeRun(draft, current.revision + 1, logicalTime);
-    if (
-      !(await this.store.compareAndSetProcessRun({
-        expectedRevision: current.revision,
-        expectedStateDigest: current.stateDigest,
-        run: next,
-      }))
-    )
-      conflict("process run changed concurrently");
-    return next;
   }
 
   async #transitionOne(
     definition: ProcessDefinitionV1,
     run: ProcessRunV1,
     logicalTime: string,
+    inbox: SignalInbox,
+    checkEffectCapacity?: () => Promise<void>,
   ): Promise<boolean> {
     if (run.cancellation) {
       const nextCompensation = run.cancellation.pendingCompensationStageIds[0];
@@ -731,6 +973,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
             state.attempt,
             state.taskRunId,
             logicalTime,
+            checkEffectCapacity,
           );
           const changed = this.#applyTaskResult(
             run,
@@ -747,7 +990,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
           return true;
         }
         if (stage.kind === "await_signal") {
-          const signal = await this.#matchingSignal(run, stage);
+          const signal = await inbox.take(stage);
           if (signal) {
             state.consumedSignalId = signal.signalId;
             terminal(state, "signal_received", logicalTime);
@@ -760,6 +1003,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         }
         if (stage.kind === "gate") {
           if (stage.expiresInMs && reached(logicalTime, state.waitUntil)) {
+            await checkEffectCapacity?.();
             const resolved = await this.#resolveGate(run, stage, logicalTime);
             state.gateRequestId = resolved.gateRequestId;
             terminal(
@@ -778,6 +1022,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
             );
             return true;
           }
+          await checkEffectCapacity?.();
           const resolved = await this.#resolveGate(run, stage, logicalTime);
           if (resolved.status !== "waiting") {
             state.gateRequestId = resolved.gateRequestId;
@@ -794,7 +1039,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         return true;
       }
       if (stage.kind === "await_signal") {
-        const signal = await this.#matchingSignal(run, stage);
+        const signal = await inbox.take(stage);
         if (signal) {
           state.consumedSignalId = signal.signalId;
           state.startedAt ??= logicalTime;
@@ -808,6 +1053,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         return true;
       }
       if (stage.kind === "gate") {
+        await checkEffectCapacity?.();
         state.startedAt ??= logicalTime;
         if (stage.expiresInMs)
           state.waitUntil ??= addMilliseconds(logicalTime, stage.expiresInMs);
@@ -839,6 +1085,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         state.attempt,
         state.taskRunId,
         logicalTime,
+        checkEffectCapacity,
       );
       this.#applyTaskResult(run, stage, state, result, logicalTime);
       this.#advanceCompensationQueue(run, stage, state);
@@ -894,24 +1141,6 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     };
   }
 
-  async #matchingSignal(
-    run: ProcessRunV1,
-    stage: Extract<ProcessStageV1, { kind: "await_signal" }>,
-  ): Promise<ProcessSignalV1 | undefined> {
-    const consumed = new Set(
-      run.stageStates
-        .map((candidate) => candidate.consumedSignalId)
-        .filter((value): value is string => Boolean(value)),
-    );
-    return (await this.store.listSignals(run.tenantId, run.runId)).find(
-      (signal) =>
-        !consumed.has(signal.signalId) &&
-        signal.signalType === stage.signalType &&
-        (stage.correlationKey ?? undefined) ===
-          (signal.correlationKey ?? undefined),
-    );
-  }
-
   async #resolveGate(
     run: ProcessRunV1,
     stage: Extract<ProcessStageV1, { kind: "gate" }>,
@@ -949,6 +1178,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     attempt: number,
     taskRunId: string,
     logicalTime: string,
+    checkEffectCapacity?: () => Promise<void>,
   ): Promise<ProcessTaskExecutionResultV1> {
     const taskDefinition = validateTaskDefinitionV1(taskDefinitionInput);
     const executor =
@@ -999,6 +1229,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     let createdHere = false;
     let taskRun = await this.store.getTaskRun(processRun.tenantId, taskRunId);
     if (!taskRun) {
+      await checkEffectCapacity?.();
       const created = createTaskRunV1({
         tenantId: processRun.tenantId,
         taskRunId,
@@ -1015,11 +1246,13 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         leaseExpiresAt,
         logicalTime,
       });
-      if (!(await this.store.createTaskRun(created)))
-        conflict("task run changed while it was being claimed");
-      taskRun = created;
-      createdHere = true;
-    } else {
+      createdHere = await this.store.createTaskRun(created);
+      taskRun = createdHere
+        ? created
+        : await this.store.getTaskRun(processRun.tenantId, taskRunId);
+      if (!taskRun) conflict("task run changed while it was being claimed");
+    }
+    if (!createdHere) {
       taskRun = validateTaskRunV1(taskRun);
       if (
         taskRun.processRunId !== processRun.runId ||
@@ -1076,6 +1309,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         leaseToken = taskRun.leaseToken;
         leaseExpiresAt = taskRun.leaseExpiresAt;
       } else {
+        await checkEffectCapacity?.();
         leaseGeneration = taskRun.leaseGeneration + 1;
         leaseToken = taskLeaseToken(this.#workerId, taskRunId, leaseGeneration);
         leaseExpiresAt = addMilliseconds(
@@ -1102,6 +1336,7 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
         taskRun = taken;
       }
     }
+    await checkEffectCapacity?.();
     const running = transitionTaskRunV1(taskRun, {
       status: "running",
       logicalTime,
@@ -1309,6 +1544,22 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
       fail("workflow retained operation limit exceeded");
   }
 
+  async #reserveOperation(
+    definition: ProcessDefinitionV1,
+    operation: WorkflowOperationRecordV1,
+  ): Promise<"reserved" | "pending" | "replayed" | undefined> {
+    if (this.store.reserveOperation)
+      return this.store.reserveOperation(
+        operation,
+        definition.limits.maximumRetainedOperations,
+      );
+    await this.#assertOperationCapacity(
+      definition,
+      operation.tenantId,
+      operation.runId,
+    );
+  }
+
   async #definition(
     tenantId: string,
     processId: string,
@@ -1329,25 +1580,32 @@ export class InMemoryProcessRunnerV1 implements AdvancingProcessRunnerV1 {
     return validateProcessRunV1(run);
   }
 
-  async #replay(
-    tenantId: string,
-    operationKind: WorkflowOperationRecordV1["operationKind"],
-    idempotencyKey: string,
-    requestDigestValue: WorkflowDigestV1,
-    runId: string,
-  ): Promise<ProcessOperationResultV1 | undefined> {
+  async #retainedOperation(
+    operation: WorkflowOperationRecordV1,
+  ): Promise<WorkflowOperationRecordV1 | undefined> {
     const existing = await this.store.getOperation(
-      tenantId,
-      operationKind,
-      idempotencyKey,
+      operation.tenantId,
+      operation.operationKind,
+      operation.idempotencyKey,
     );
-    if (!existing) return undefined;
-    if (
-      existing.requestDigest !== requestDigestValue ||
-      existing.runId !== runId
-    )
-      conflict("workflow idempotency identity conflicts with retained request");
-    return frozenResult("replayed", await this.#run(tenantId, runId));
+    if (existing) assertSameOperation(existing, operation);
+    return existing;
+  }
+
+  async #replay(
+    operation: WorkflowOperationRecordV1,
+  ): Promise<ProcessOperationResultV1 | undefined> {
+    const existing = await this.#retainedOperation(operation);
+    if (existing && !existing.pending) return this.#replayed(operation);
+  }
+
+  async #replayed(
+    operation: WorkflowOperationRecordV1,
+  ): Promise<ProcessOperationResultV1> {
+    return frozenResult(
+      "replayed",
+      await this.#run(operation.tenantId, operation.runId),
+    );
   }
 
   async #withLock<T>(
@@ -1404,6 +1662,7 @@ export class InMemoryProcessWorkerV1 implements ProcessWorkerV1 {
         operationId: identity,
         idempotencyKey: identity,
         logicalTime: input.logicalTime,
+        retainNoProgress: false,
         ...(input.maximumTransitionsPerRun !== undefined
           ? { maximumTransitions: input.maximumTransitionsPerRun }
           : {}),
@@ -1794,6 +2053,54 @@ function jsonWithoutDigest(run: ProcessRunV1): JsonValue {
 
 function requestDigest(domain: string, input: unknown): WorkflowDigestV1 {
   return digestWorkflowJsonV1(domain, json(input));
+}
+
+function operationRecord(
+  operationKind: WorkflowOperationRecordV1["operationKind"],
+  input: {
+    readonly tenantId: string;
+    readonly runId: string;
+    readonly idempotencyKey: string;
+  },
+  digestDomain: string = operationKind,
+): WorkflowOperationRecordV1 {
+  return {
+    tenantId: input.tenantId,
+    runId: input.runId,
+    idempotencyKey: input.idempotencyKey,
+    operationKind,
+    requestDigest: requestDigest(digestDomain, input),
+  };
+}
+
+function operationRecordKey(operation: WorkflowOperationRecordV1): string {
+  return operationKey(
+    operation.tenantId,
+    operation.operationKind,
+    operation.idempotencyKey,
+  );
+}
+
+function assertSameOperation(
+  existing: WorkflowOperationRecordV1,
+  requested: WorkflowOperationRecordV1,
+): void {
+  if (
+    existing.requestDigest !== requested.requestDigest ||
+    existing.runId !== requested.runId
+  )
+    conflict("workflow idempotency identity conflicts with retained request");
+}
+
+function operationTime(
+  requested: string,
+  run: ProcessRunV1,
+  existing?: WorkflowOperationRecordV1,
+): string {
+  if (existing?.pending && Date.parse(requested) < Date.parse(run.updatedAt))
+    return run.updatedAt;
+  assertTimeNotBefore(requested, run.updatedAt);
+  return requested;
 }
 
 function validateStartInput(input: StartProcessInputV1): void {

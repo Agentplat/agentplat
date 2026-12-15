@@ -1,8 +1,22 @@
 # Security Policy
 
-Please report security issues through a non-public channel instead of opening a public issue.
+Use GitHub's [private vulnerability reporting](https://github.com/Agentplat/agentplat/security/advisories/new)
+to report a suspected vulnerability in AgentPlat or a published AgentPlat
+package. Keep report details and supporting material out of public issues and
+discussions.
 
-For now, contact the maintainers through the official AgentPlat channels listed on agentplat.com.
+The project owner, `@douglas-grishen`, is responsible for triage and
+coordinated disclosure. There are no published acknowledgment or update
+targets.
+
+Fixes target the current 1.x release under the [maintenance policy](docs/stability.md).
+Prepare the affected package and version, a short impact summary and a minimal
+synthetic example for private triage. Remove credentials, customer data and
+unnecessary attachments. Coordinate remediation and disclosure timing with the
+maintainer handling the case.
+
+The [intake and disclosure runbook](docs/security/private-intake-runbook.md)
+describes how to verify intake and rehearse the response.
 
 The design-stage threat boundaries and required verification for Agent Mesh are
 documented in

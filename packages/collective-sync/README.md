@@ -3,18 +3,14 @@
 Provider-neutral authenticated causal anti-entropy for independently hosted
 Agentplat collective peers.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/collective-sync@next
+npm install --save-exact @agentplat/collective-sync@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The package exposes signed, membership-bound frontier discovery, bounded chunk
 transfer, receipts, threshold catch-up certificates, resumable repository
@@ -68,6 +64,32 @@ const readiness = await new CollectiveSyncReadinessGateV1({
   clock,
 }).check({ syncDomain: "mission.42.planning" });
 ```
+
+## Recovery and upgrades
+
+Sync saves verified records and records reducer progress separately. The
+adapter's `replay` promise must resolve after its effects are durable. After a
+failure, Sync validates and replays the unconfirmed prefix in bounded batches
+before it requests readiness attestations. The reducer must deduplicate
+effects by record identity because a crash can interrupt a batch or occur
+after replay completes and before Sync confirms it.
+
+Applied cursors use a reserved `sync.replay.` session scoped to the peer
+instance and Sync domain. Repositories persist it through their existing
+session methods. Honor the optional expected revision on `saveSession` to
+prevent stale writes during concurrent recovery. Keep the replay session
+across restarts alongside the domain state it describes. After upgrading,
+an otherwise valid certificate for a nonempty frontier with no applied
+checkpoint reports `sync_replay_pending`. Run catch-up to validate and
+replay the existing records before reusing readiness. Membership rotation
+requires new attestations while retaining completed local replay progress.
+
+Client-managed sessions set `importedRecordDigests` to the current attempt's
+last imported chunk. The session codec can still read older cumulative
+arrays, and the append-only record log and signed receipts retain their
+roles. Sources bound each chunk to the advertised stream heads even when
+writers append further records. A source restart or eviction of an advertised
+frontier can require rediscovery. Attestations still require current heads.
 
 ## Security boundary
 

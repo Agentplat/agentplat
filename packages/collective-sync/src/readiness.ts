@@ -8,6 +8,7 @@ import type {
 import type { CollectiveSyncClientV1 } from "./client.js";
 import { verifyCollectiveSyncEnvelopeV1 } from "./crypto.js";
 import { verifyCollectiveCatchUpCertificateDigestV1 } from "./records.js";
+import { replayProgress, sameCursors } from "./progress.js";
 
 export interface CollectiveSyncReadinessGateOptionsV1 {
   readonly scope: CollectiveSyncScopeV1;
@@ -74,17 +75,6 @@ export class CollectiveSyncReadinessGateV1 {
         valid.certificateId,
         valid.frontier.frontierDigest,
       );
-    const local = await this.options.repository.frontier({
-      syncDomain: input.syncDomain,
-      membership: binding,
-    });
-    if (local.frontierDigest !== valid.frontier.frontierDigest)
-      return decision(
-        false,
-        "sync_local_frontier_changed",
-        valid.certificateId,
-        local.frontierDigest,
-      );
     const attesters = new Set<string>();
     const verifiedAt = this.options.clock.now().wallTime;
     for (const attestation of valid.attestations) {
@@ -118,19 +108,43 @@ export class CollectiveSyncReadinessGateV1 {
         continue;
       attesters.add(envelope.senderPeerId);
     }
-    return attesters.size >= valid.threshold
-      ? decision(
-          true,
-          "sync_ready",
-          valid.certificateId,
-          valid.frontier.frontierDigest,
-        )
-      : decision(
-          false,
-          "sync_attestations_invalid_or_stale",
-          valid.certificateId,
-          valid.frontier.frontierDigest,
-        );
+    if (attesters.size < valid.threshold)
+      return decision(
+        false,
+        "sync_attestations_invalid_or_stale",
+        valid.certificateId,
+        valid.frontier.frontierDigest,
+      );
+    const applied = await replayProgress(
+      this.options.repository,
+      this.options.scope,
+      input.syncDomain,
+      binding,
+    );
+    const local = await this.options.repository.frontier({
+      syncDomain: input.syncDomain,
+      membership: binding,
+    });
+    if (local.frontierDigest !== valid.frontier.frontierDigest)
+      return decision(
+        false,
+        "sync_local_frontier_changed",
+        valid.certificateId,
+        local.frontierDigest,
+      );
+    if (!sameCursors(applied.cursors, valid.frontier.entries))
+      return decision(
+        false,
+        "sync_replay_pending",
+        valid.certificateId,
+        local.frontierDigest,
+      );
+    return decision(
+      true,
+      "sync_ready",
+      valid.certificateId,
+      local.frontierDigest,
+    );
   }
 }
 

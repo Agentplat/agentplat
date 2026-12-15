@@ -27,8 +27,15 @@ import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
 import { streamToSSE } from "@agentplat/streaming";
 import type { StreamEvent } from "@agentplat/runtime";
+import {
+  DEFAULT_TENANT_HEADER,
+  executionSequence,
+  messageQuery,
+  parseIntervention,
+  readInteger,
+} from "./http-profile.js";
+export { createRoomsOpenApi, DEFAULT_TENANT_HEADER } from "./http-profile.js";
 
-export const DEFAULT_TENANT_HEADER = "X-Agentplat-Tenant-Id";
 
 type MaybePromise<T> = T | Promise<T>;
 type JsonRecord = Record<string, unknown>;
@@ -135,7 +142,9 @@ export interface CreateRoomsAppOptions {
     RoomParticipantMembershipCoordinator,
     "create" | "get" | "list" | "transition"
   >;
-  /** Replaces the trusted development header with an application auth layer. */
+  /** Enterprise startup requires host authentication that resolves an identified actor. Defaults to local. */
+  profile?: "local" | "enterprise";
+  /** Replaces the trusted development header with the host's authentication layer. */
   auth?: RoomsAuthenticator;
   /** Intended for local debugging only. Defaults to false to avoid leaking adapter details. */
   exposeErrorDetails?: boolean;
@@ -147,6 +156,8 @@ interface RoomsApiEnv {
   };
 }
 
+const developmentAuthenticators = new WeakSet<RoomsAuthenticator>();
+
 /**
  * Development authentication for self-hosted deployments. Production users
  * should inject an authenticator backed by their identity provider.
@@ -156,7 +167,7 @@ export function headerTenantAuth(
 ): RoomsAuthenticator {
   const headerName = options.headerName ?? DEFAULT_TENANT_HEADER;
 
-  return (request) => {
+  const auth: RoomsAuthenticator = (request) => {
     const tenantId = request.headers.get(headerName)?.trim();
     if (!tenantId) {
       throw new AgentPlatError(
@@ -166,6 +177,8 @@ export function headerTenantAuth(
     }
     return { tenantId };
   };
+  developmentAuthenticators.add(auth);
+  return auth;
 }
 
 /** Create a transport-only Hono application around an injected room service. */
@@ -179,6 +192,22 @@ export function createRoomsApp(
     );
   }
 
+  if (
+    options.profile !== undefined &&
+    !["local", "enterprise"].includes(options.profile)
+  ) {
+    throw new AgentPlatError("VALIDATION_ERROR", "Unknown Rooms HTTP profile");
+  }
+  const enterprise = options.profile === "enterprise";
+  if (
+    enterprise &&
+    (typeof options.auth !== "function" || developmentAuthenticators.has(options.auth))
+  ) {
+    throw new AgentPlatError(
+      "VALIDATION_ERROR",
+      "The enterprise profile requires a verified authenticator",
+    );
+  }
   const app = new Hono<RoomsApiEnv>();
   const authenticate = options.auth ?? headerTenantAuth();
 
@@ -197,6 +226,14 @@ export function createRoomsApp(
     const tenant = await authenticate(context.req.raw);
     if (!tenant?.tenantId?.trim()) {
       throw new AgentPlatError("UNAUTHORIZED", "Authentication is required");
+    }
+    if (
+      enterprise &&
+      (typeof tenant.actor?.actorId !== "string" ||
+        !tenant.actor.actorId.trim() ||
+        !["human", "machine", "system"].includes(tenant.actor.actorType))
+    ) {
+      throw new AgentPlatError("UNAUTHORIZED", "An authenticated actor is required");
     }
     context.set("tenant", { ...tenant, tenantId: tenant.tenantId.trim() });
     await next();
@@ -318,6 +355,7 @@ export function createRoomsApp(
     const conversations = options.conversations;
     app.get("/rooms/:roomId/messages", async (context) => {
       const rootsOnly = context.req.query("rootsOnly");
+      const rawLimit = context.req.query("limit");
       if (
         rootsOnly !== undefined &&
         rootsOnly !== "true" &&
@@ -330,10 +368,9 @@ export function createRoomsApp(
         {
           threadId: context.req.query("threadId"),
           cursor: context.req.query("cursor"),
-          limit:
-            context.req.query("limit") === undefined
-              ? undefined
-              : Number(context.req.query("limit")),
+          limit: enterprise
+            ? readInteger(rawLimit, messageQuery.limit, "limit")
+            : rawLimit === undefined ? undefined : Number(rawLimit),
           rootsOnly: rootsOnly === undefined ? undefined : rootsOnly === "true",
         },
       );
@@ -396,6 +433,7 @@ export function createRoomsApp(
 
   app.post("/rooms/:roomId/approvals", async (context) => {
     const input = await readJsonObject<RequestApprovalInput>(context);
+    if (enterprise) input.requestedBy = context.get("tenant").actor!.actorId;
     const approval = await options.service.requestApproval(
       tenantId(context),
       context.req.param("roomId"),
@@ -481,8 +519,9 @@ export function createRoomsApp(
     app.post(
       "/rooms/:roomId/execution-sessions/:sessionId/interventions",
       async (context) => {
-        const input =
-          await readJsonObject<RequestRunInterventionInput>(context);
+        const input = enterprise
+          ? parseIntervention(await readJsonObject(context))
+          : await readJsonObject<RequestRunInterventionInput>(context);
         const authenticatedActorId = context.get("tenant").actor?.actorId;
         const session = await options.execution!.requestIntervention({
           ...omitReserved(
@@ -496,7 +535,7 @@ export function createRoomsApp(
           roomId: context.req.param("roomId"),
           sessionId: context.req.param("sessionId"),
           requestedByParticipantId:
-            authenticatedActorId ?? input.requestedByParticipantId,
+            (authenticatedActorId ?? input.requestedByParticipantId)!,
         });
         return context.json({ data: session }, 202);
       },
@@ -505,7 +544,10 @@ export function createRoomsApp(
     app.get(
       "/rooms/:roomId/execution-sessions/:sessionId/events",
       async (context) => {
-        const after = Number(context.req.query("after") ?? 0);
+        const rawAfter = context.req.query("after");
+        const after = enterprise
+          ? readInteger(rawAfter, executionSequence, "after") ?? 0
+          : Number(rawAfter ?? 0);
         const events = await options.execution!.listSessionEvents(
           {
             tenantId: tenantId(context),
@@ -522,7 +564,9 @@ export function createRoomsApp(
       app.get(
         "/rooms/:roomId/execution-sessions/:sessionId/events/stream",
         async (context) => {
-          const afterSequence = Number(context.req.query("after") ?? 0);
+          const afterSequence = enterprise
+            ? readInteger(context.req.query("after"), executionSequence, "after") ?? 0
+            : Number(context.req.query("after") ?? 0);
           return streamToSSE(
             options.executionEventStream!({
               tenantId: tenantId(context),

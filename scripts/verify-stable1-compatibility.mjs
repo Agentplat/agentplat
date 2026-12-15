@@ -1,79 +1,70 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile, symlink, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  writeFile,
+  symlink,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  inspectSourceTypeSurface,
-  inspectPackedTypeSurface,
-  assertPublicApiCompatibility,
-} from "./public-api-surface.mjs";
+  compareStable1ReleaseSurfaces,
+  inspectCatalogSurface,
+  stable1Releases,
+} from "./stable1-release-history.mjs";
+
 const root = process.cwd();
-// Source recorded in docs/releases/stable1-distribution-20260922.md, not a moving ref.
-const baseline = "d59e59e452711c834728470f93953c93908da1a3";
+const git = (...args) =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const temp = await mkdtemp(path.join(tmpdir(), "agentplat-stable1-compat-"));
 try {
-  const archive = execFileSync(
-    "git",
-    ["archive", baseline, "packages", "tests", "config/public-packages.json"],
-    { cwd: root, maxBuffer: 128 * 1024 * 1024 },
-  );
-  execFileSync("tar", ["-xf", "-", "-C", temp], {
-    input: archive,
-    maxBuffer: 128 * 1024 * 1024,
-  });
-  const catalog = JSON.parse(
-    await readFile(path.join(temp, "config/public-packages.json"), "utf8"),
-  );
   const current = JSON.parse(
     await readFile(path.join(root, "config/public-packages.json"), "utf8"),
   );
-  const old = [],
-    next = [];
-  for (const [base, entries, records, inspect] of [
-    [temp, catalog.packages, old, inspectSourceTypeSurface],
-    [
-      root,
-      current.packages.filter((x) => x.publish),
-      next,
-      inspectPackedTypeSurface,
-    ],
-  ]) {
-    for (const entry of entries) {
-      const packageRoot = path.join(base, entry.directory),
-        manifest = JSON.parse(
-          await readFile(path.join(packageRoot, "package.json"), "utf8"),
-        );
-      for (const subpath of Object.keys(
-        manifest.exports ?? { ".": { types: manifest.types } },
-      ))
-        records.push({
-          package: entry.name,
-          subpath,
-          browser: entry.browserEntrypoints.includes(subpath),
-          sideEffects: manifest.sideEffects,
-          ...inspect(packageRoot, manifest, subpath),
-        });
+  const currentRecords = await inspectCatalogSurface(
+    root,
+    current.packages,
+    "packed",
+  );
+  const checkedSurfaces = await compareStable1ReleaseSurfaces(
+    root,
+    currentRecords,
+  );
+  const contracts = [];
+  const seen = new Set();
+  const facadeContract = "framework-collective-public-contracts.test.mts";
+  await mkdir(path.join(temp, "current"));
+  await writeFile(
+    path.join(temp, "current", facadeContract),
+    await readFile(path.join(root, "tests", facadeContract), "utf8"),
+  );
+  for (const [version, commit] of stable1Releases) {
+    const directory = path.join("contracts", version);
+    await mkdir(path.join(temp, directory), { recursive: true });
+    for (const entry of git("ls-tree", "-r", "-z", commit, "--", "tests").split(
+      "\0",
+    )) {
+      const [metadata, filename] = entry.split("\t");
+      if (!filename?.endsWith(".test.mts")) continue;
+      const blob = metadata.split(" ")[2];
+      if (seen.has(blob)) continue;
+      seen.add(blob);
+      const source = git("cat-file", "blob", blob);
+      assert.doesNotMatch(
+        source,
+        /(?:from\s*|import\s*(?:\(\s*)?)["']\.{1,2}\//u,
+        `Non-public fixture: ${version}/${filename}`,
+      );
+      const target = path.join(directory, filename.slice("tests/".length));
+      await mkdir(path.dirname(path.join(temp, target)), { recursive: true });
+      await writeFile(path.join(temp, target), source);
+      contracts.push(target);
     }
   }
-  assertPublicApiCompatibility(old, next);
-  const contracts = execFileSync(
-    "git",
-    ["ls-tree", "-r", "--name-only", baseline, "tests"],
-    { cwd: root, encoding: "utf8" },
-  )
-    .trim()
-    .split("\n")
-    .filter((x) => x.endsWith(".test.mts"));
-  assert.ok(contracts.length > 0);
-  // Only public-import fixtures qualify: relative source imports could accidentally test baseline code.
-  for (const file of contracts)
-    assert.ok(
-      !/from\s*["']\.{1,2}\//u.test(
-        await readFile(path.join(temp, file), "utf8"),
-      ),
-      `Non-public fixture: ${file}`,
-    );
+  assert.ok(contracts.length > 0, "No stable public type contracts found");
   await symlink(
     path.join(root, "node_modules"),
     path.join(temp, "node_modules"),
@@ -91,7 +82,7 @@ try {
         skipLibCheck: false,
         esModuleInterop: true,
       },
-      files: contracts,
+      files: [...contracts, path.join("current", facadeContract)],
     }),
   );
   execFileSync(
@@ -106,13 +97,13 @@ try {
   console.log(
     JSON.stringify({
       status: "passed",
-      baselineCommit: baseline,
-      baselinePackages: catalog.packages.length,
-      baselineEntrypoints: old.length,
-      currentEntrypoints: next.length,
+      checkedSurfaces,
+      releaseSources: stable1Releases.length,
+      currentEntrypoints: currentRecords.length,
       unchangedTypeContracts: contracts.length,
+      facadeTypeContracts: 1,
       evidenceBoundary:
-        "Export/browser/import-side-effect preservation and unchanged public type fixtures; not exhaustive behavioral or production validation.",
+        "Declared export and value, browser and import-side-effect preservation and unchanged public type fixtures; not exhaustive behavioral or production validation.",
     }),
   );
 } finally {

@@ -11,18 +11,14 @@ recipients and message pages. Threaded tasks default to selective context;
 Planner/workflow calls and notifications preserve their conversation identity.
 See [contracts, authorization and adoption](../../docs/planner/conversations.md).
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/rooms@next
+npm install --save-exact @agentplat/rooms@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 `RoomService` coordinates room state, participants, messages, tasks, artifacts,
 approvals, policy checks, bounded context and durable domain events. Storage,
@@ -276,6 +272,13 @@ provider dispatch when that capability is absent and
 `requireProtectedActionCheckpoints` is enabled. The enforcement option defaults
 to false for backward compatibility in the current release line.
 
+Set `taskOutputAcceptance: "strict"` on `RoomService` to require a final
+delivery, or pass a function that selects `"strict"` or `"legacy"` from the
+task. Strict acceptance requires non-empty artifact content, a `stop` finish
+reason when the provider reports one, and no pending tool calls. A rejected
+delivery fails the run before any draft is written. Accepted deliveries enter
+the Room as drafts for review. Omitting the option uses legacy completion.
+
 `InterventionAwareRoomRunCheckpointHandler` drains durable interventions for
 the current checkpoint through `RunInterventionDispatcher`. Applied
 interventions advance the execution-session revision before work continues. A
@@ -306,6 +309,39 @@ created once and updated for later contribution revisions. Metrics report queue
 counts and the oldest pending delivery. `LocalWorkManagementProvider` is a
 deterministic reference adapter for tests and local development.
 
+## Model-specific context budgets
+
+Pass a `BoundedContextBuilder` as `RoomService.contextBuilder` to apply a
+host-selected profile to both Room and thread scopes. This example allocates
+64,000 UTF-8 bytes and 8,000 input tokens to the serialized Room context for
+the selected model.
+
+```ts
+const contextBuilder = new BoundedContextBuilder({
+  budgetProfile: {
+    modelId: selectedModel,
+    maximumBytes: 64_000,
+    maximumTokens: 8_000,
+    countTokens: (serialized, modelId) => tokenizerFor(modelId).count(serialized),
+    referenceMessage: "reply-or-thread-root",
+    dropOrder: ["transcript", "artifacts", "memory"],
+  },
+});
+```
+
+Supply the selected model's tokenizer. Allocate room for instructions, tool
+schemas, provider formatting and output in the surrounding request separately.
+The existing `maximumContextBytes` option can tighten the profile's byte cap.
+Without a profile, the default byte cap applies to thread scope and Room scope
+uses its configured limits.
+
+Count limits and budget trimming report omissions among eligible messages,
+artifacts and memory entries in profile mode. Budget trimming removes the
+oldest entries within each section in the configured order. Policies and
+task reply messages are required. The `reply-or-thread-root` mode also
+requires the task's thread root when no reply is set. The builder rejects
+requests when required context is unavailable or exceeds either limit.
+
 ## Knowledge and Room tool bridges
 
 `KnowledgeBundleRegistry` stores immutable, content-addressed knowledge bundle
@@ -313,12 +349,30 @@ revisions. Each semantic version is bound to one SHA-256 digest, documents are
 size/count bounded and exact retries return the existing revision. Published
 agent definitions reference bundles through `knowledgeRefs`.
 
+`KnowledgeBundleRegistry.readFragment` returns a retrieval result with a
+citation to an exact UTF-16 span in the selected revision. Pass both `start`
+and `end` to the standard knowledge read tool for the same result under the
+agent's bundle grants. Persist the citation with the decision and use
+`resolveFragment` to verify and recover the original text after a correction
+is published. The caller supplies verified tenant authority to registry
+methods.
+
 `registerAgentRoomToolBridges` installs provider-neutral tools for listing and
 reading authorized knowledge, saving/searching scoped memory and emitting
 versioned artifacts. Memory and artifacts pass through `RoomService`, retaining
 tenant isolation, policy boundaries and provenance. The standard knowledge
 resolver reads references from the published agent revision rather than model
 input.
+
+## Memory revision pages
+
+The in-memory and PostgreSQL revision stores implement
+`PagedMemoryRevisionStoreV1`. `listRevisions` orders a memory's records by
+revision number, including records written at the same time. Continue with
+`nextCursor` for the same tenant and memory ID to stay within the original
+revision range while new revisions are appended. These are storage methods
+for trusted hosts. Historical reads for an application principal go through
+`MemoryRevisionServiceV1.read` and its authorization and retention checks.
 
 ## Promote a Session
 
@@ -345,7 +399,7 @@ Incomplete sessions require `allowIncomplete: true`. Promotion records source
 session, turn and timestamp metadata so consumers do not mistake the imported
 transcript for messages originally authored inside the Room lifecycle.
 
-## Agent interaction configuration (source preview)
+## Agent interaction configuration (opt-in)
 
 Agent Definition revisions accept an optional `interaction` binding:
 
@@ -378,7 +432,7 @@ The opt-in instruction execution profile is described below; purpose activation
 now requires the qualified mission composition described below.
 See [the implementation plan](../../docs/agent-governance/implementation-plan.md).
 
-## Persisted owner governance (source preview)
+## Persisted owner governance (opt-in)
 
 `AgentGovernanceServiceV1` and `InMemoryAgentGovernanceStoreV1` provide owner-only
 purpose/mode configuration, scoped expiring delegates, revision CAS, immutable
@@ -388,7 +442,7 @@ New configurations start suspended; admitted instruction agents can now use the
 opt-in governed execution profile described below.
 See [configuration and API usage](../../docs/agent-governance/configuration.md).
 
-## Inceptions and assessments (source preview)
+## Inceptions and assessments (opt-in)
 
 `AgentInceptionServiceV1` stores contributions from persisted Room messages and
 five assessment outcomes, bound to governance and scoped evidence. It provides
@@ -396,7 +450,7 @@ append-only reassessment with CAS/idempotency and inert work proposals only.
 Use `InMemoryAgentInceptionStoreV1` with the same in-memory governance store.
 See [inception usage](../../docs/agent-governance/inceptions.md).
 
-## Attention signals (source preview)
+## Attention signals (opt-in)
 
 `AttentionSignalServiceV1` and `InMemoryAttentionSignalStoreV1` provide immutable
 signal/reference catalogs, authenticated observations, freshness coverage and
@@ -404,7 +458,7 @@ bounded durable evaluation wakeups. Owner/delegate configuration uses existing
 governance; collector and worker permissions are separate. Hosts schedule ticks
 and supply an idempotent evaluation sink. See [signals](../../docs/agent-governance/signals.md).
 
-## Governed instruction execution (source preview)
+## Governed instruction execution (opt-in)
 
 `AgentExecutionControllerV1`, `AgentExecutionLimitServiceV1` and
 `InMemoryAgentExecutionStoreV1` add adapter admission, immutable pending-task bindings,
@@ -413,7 +467,7 @@ RoomService's `executionGovernance` and `requireGovernedExecution` options. Acti
 is owner-controlled; purpose mode requires the qualified mission composition.
 See [execution and reconciliation](../../docs/agent-governance/execution.md).
 
-## Qualified purpose mission cycle (source preview)
+## Qualified purpose mission cycle (opt-in)
 
 `PurposeMissionServiceV1` wraps existing Room plans with scoped mission issuance,
 current-evidence deliberation, governed work and outcome review. Pass its `control()`
@@ -436,15 +490,16 @@ evaluation evidence and governance for reviewed definition selection/reversal.
 See [integration and limits](../../docs/architecture/persistent-agent-learning-implementation.md).
 ### Shared periodic budgets and scheduled follow-up
 
-Opt-in source APIs add a shared account across Planner/reason/task/review/direct
+Opt-in APIs add a shared account across Planner/reason/task/review/direct
 calls and other model jobs, plus timestamp intents and prepared notice delivery.
 They reuse existing workflow result ownership and preserve unknown cost/delivery
 outcomes for reconciliation. Hosts supply verified identity, calendar/urgency
 policy, prices and transport adapters. See the [guide](../../docs/planner/shared-budgets-and-notices.md)
-and [two-consumer example](../../examples/planner-operations.mjs). Distribution is
-pending; these source APIs do not install workers or contact providers.
+and [two-consumer example](../../examples/planner-operations.mjs). The
+[1.5.0 release record](../../docs/releases/1.5.0-distribution.md) covers
+distribution and consumer checks for shared budgets and prepared notices.
 
-### Actor-private conversations (source preview)
+### Actor-private conversations (opt-in)
 
 Use `ActorRoomConversations` with a `RoomConversationStore` and live host
 `RoomAccessPolicy` for multi-human Rooms. Legacy Room APIs are trusted internal

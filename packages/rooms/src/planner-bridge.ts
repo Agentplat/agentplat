@@ -8,6 +8,26 @@ import type {
 } from "./room-handoff.js";
 import type { RoomService } from "./service.js";
 import { conversationReference } from "./conversations.js";
+import type { AgentRoomOperationalEvent } from "./operational-events.js";
+
+const reconcilablePlanStatuses = new Set([
+  "active",
+  "waiting_for_human",
+  "materializing",
+]);
+
+const planProgressEventTargets: ReadonlyMap<string, string> = new Map([
+  ["task_created", "taskId"],
+  ["task_assigned", "taskId"],
+  ["task_run_started", "taskId"],
+  ["task_run_completed", "taskId"],
+  ["task_run_failed", "taskId"],
+  ["approval_requested", "approvalId"],
+  ["approval_granted", "approvalId"],
+  ["approval_rejected", "approvalId"],
+  ["approval_needs_revision", "approvalId"],
+  ["approval_expired", "approvalId"],
+]);
 
 /** One typed, dependency-aware step in an AgentPlat Agent Room plan. */
 export type AgentRoomPlanStep =
@@ -86,6 +106,12 @@ export interface AgentRoomPlanStore {
     planId: string,
   ): Promise<AgentRoomPlan | undefined>;
   list(tenantId: string, roomId: string): Promise<AgentRoomPlan[]>;
+  /** Lists reconcilable plans with a materialized reference to the target. */
+  listAffected?(
+    tenantId: string,
+    roomId: string,
+    targetId: string,
+  ): Promise<AgentRoomPlan[]>;
   compareAndSet(input: {
     expectedRevision: number | null;
     state: AgentRoomPlan;
@@ -102,6 +128,17 @@ export class InMemoryAgentRoomPlanStore implements AgentRoomPlanStore {
   async list(tenantId: string, roomId: string) {
     return [...this.states.values()]
       .filter((state) => state.tenantId === tenantId && state.roomId === roomId)
+      .map((state) => structuredClone(state));
+  }
+  async listAffected(tenantId: string, roomId: string, targetId: string) {
+    return [...this.states.values()]
+      .filter(
+        (state) =>
+          state.tenantId === tenantId &&
+          state.roomId === roomId &&
+          reconcilablePlanStatuses.has(state.status) &&
+          Object.values(state.materialized).includes(targetId),
+      )
       .map((state) => structuredClone(state));
   }
   async compareAndSet(input: {
@@ -392,14 +429,84 @@ export class AgentRoomPlannerBridge {
       );
     }
     const plans = await this.store.list(input.tenantId, input.roomId);
+    return this.reconcilePlans(
+      room,
+      plans.filter(
+        (plan) =>
+          (!input.planId || plan.planId === input.planId) &&
+          reconcilablePlanStatuses.has(plan.status),
+      ),
+    );
+  }
+
+  /** Reconciles only the plans that an operational transition can affect. */
+  async reconcileFromOperationalEvent(event: AgentRoomOperationalEvent) {
+    const { tenantId, roomId } = event;
+    if (event.source === "room_plans" && event.eventType === "materializing") {
+      const plan = await this.store.load(tenantId, roomId, event.sourceId);
+      if (
+        !plan ||
+        !reconcilablePlanStatuses.has(plan.status) ||
+        (plan.status !== "materializing" && !hasReadyPlanStep(plan))
+      )
+        return [];
+      const room = await this.rooms.getRoomState(tenantId, roomId);
+      return this.reconcilePlans(room, [plan]);
+    }
+
+    let targetId: unknown;
+    if (event.source === "events") {
+      const targetField = planProgressEventTargets.get(event.eventType);
+      if (!targetField) return [];
+      targetId = event.payload[targetField];
+      if (typeof targetId !== "string") {
+        // The original Room event still identifies historical transitions.
+        const room = await this.rooms.getRoomState(tenantId, roomId);
+        const original = room.events.find(
+          (candidate) => candidate.id === event.sourceId,
+        );
+        const originalTargetId = original?.payload[targetField];
+        if (typeof originalTargetId !== "string") return [];
+        return this.reconcilePlans(
+          room,
+          await this.affectedPlans(tenantId, roomId, originalTargetId),
+        );
+      }
+    } else if (
+      event.source === "room_handoffs" ||
+      event.source === "human_contributions"
+    ) {
+      targetId = event.sourceId;
+    }
+    if (typeof targetId !== "string") return [];
+    const plans = await this.affectedPlans(tenantId, roomId, targetId);
+    if (plans.length === 0) return [];
+    return this.reconcilePlans(
+      await this.rooms.getRoomState(tenantId, roomId),
+      plans,
+    );
+  }
+
+  private async affectedPlans(
+    tenantId: string,
+    roomId: string,
+    targetId: string,
+  ) {
+    if (this.store.listAffected)
+      return this.store.listAffected(tenantId, roomId, targetId);
+    return (await this.store.list(tenantId, roomId)).filter(
+      (plan) =>
+        reconcilablePlanStatuses.has(plan.status) &&
+        Object.values(plan.materialized).includes(targetId),
+    );
+  }
+
+  private async reconcilePlans(
+    room: Awaited<ReturnType<RoomService["getRoomState"]>>,
+    plans: AgentRoomPlan[],
+  ) {
     const updated: AgentRoomPlan[] = [];
-    for (const plan of plans.filter(
-      (candidate) =>
-        (!input.planId || candidate.planId === input.planId) &&
-        ["active", "waiting_for_human", "materializing"].includes(
-          candidate.status,
-        ),
-    )) {
+    for (const plan of plans) {
       const stepStatuses = { ...plan.stepStatuses };
       for (const step of plan.steps) {
         const targetId = plan.materialized[step.stepId];
@@ -417,8 +524,8 @@ export class AgentRoomPlannerBridge {
         } else if (step.kind === "human_contribution") {
           const status = (
             await this.contributions.get({
-              tenantId: input.tenantId,
-              roomId: input.roomId,
+              tenantId: plan.tenantId,
+              roomId: plan.roomId,
               contributionId: targetId,
             })
           ).status;
@@ -441,8 +548,8 @@ export class AgentRoomPlannerBridge {
         } else {
           const status = (
             await this.handoffs.get({
-              tenantId: input.tenantId,
-              roomId: input.roomId,
+              tenantId: plan.tenantId,
+              roomId: plan.roomId,
               handoffId: targetId,
             })
           ).status;
@@ -463,23 +570,28 @@ export class AgentRoomPlannerBridge {
           : statuses.includes("waiting_for_human")
             ? "waiting_for_human"
             : "active";
-      const reconciled = await this.save(
-        { ...plan, stepStatuses },
-        status,
-        plan.materialized,
-      );
-      const hasReadyStep = reconciled.steps.some(
-        (step) =>
-          !reconciled.materialized[step.stepId] &&
-          (step.dependencies ?? []).every(
-            (dependency) => reconciled.stepStatuses[dependency] === "completed",
-          ),
-      );
+      const shouldMaterialize =
+        status !== "failed" &&
+        status !== "completed" &&
+        hasReadyPlanStep({ ...plan, stepStatuses });
+      // Keep the durable recovery marker until materialization completes.
+      const nextStatus =
+        shouldMaterialize && plan.status === "materializing"
+          ? "materializing"
+          : status;
+      const changed =
+        plan.status !== nextStatus ||
+        Object.entries(stepStatuses).some(
+          ([stepId, stepStatus]) => stepStatus !== plan.stepStatuses[stepId],
+        );
+      const reconciled = changed
+        ? await this.save({ ...plan, stepStatuses }, nextStatus)
+        : plan;
       updated.push(
-        hasReadyStep && status !== "failed" && status !== "completed"
+        shouldMaterialize
           ? await this.materialize({
-              tenantId: input.tenantId,
-              roomId: input.roomId,
+              tenantId: plan.tenantId,
+              roomId: plan.roomId,
               planId: reconciled.planId,
               expectedRevision: reconciled.revision,
             })
@@ -521,6 +633,16 @@ export class AgentRoomPlannerBridge {
       conflict();
     return next;
   }
+}
+
+function hasReadyPlanStep(plan: AgentRoomPlan): boolean {
+  return plan.steps.some(
+    (step) =>
+      !plan.materialized[step.stepId] &&
+      (step.dependencies ?? []).every(
+        (dependency) => plan.stepStatuses[dependency] === "completed",
+      ),
+  );
 }
 
 function validateSteps(steps: AgentRoomPlanStep[]) {

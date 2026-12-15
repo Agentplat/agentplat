@@ -2,36 +2,14 @@
 
 Status: design baseline; framework implementation authorized on 2026-10-17.
 See [source implementation and adoption boundaries](persistent-agent-learning-implementation.md).
-Review date: 2026-10-17. Initial scope was analysis/design; subsequently expanded
-to implementation in AgentPlat only.
-
-Task boundary: this chat owns AgentPlat analysis, design and implementation. Consumer changes
-belong to the separate task in the Agents Grishen project. Consumer observations
-below are read-only integration evidence; product requirements are handoff inputs,
-not implementation work assigned to this chat. No consumer files were modified.
+Review date: 2026-10-17.
 
 ## Objective and evidence boundary
 
-Compose existing AgentPlat primitives into agents that retain verified knowledge,
-explicit preferences and work obligations; review their outputs; and propose
-controlled instruction improvements. Conversation accumulation is not learning,
-and this design does not require model retraining, vector storage or a new cron.
-
-The initial consumer is agents-grishen. Its executive adviser uses public external
-sources only. Domain knowledge and collection belong to a specialized service;
-product configuration and user experience belong to the consumer. Framework
-contracts and technical names remain domain- and customer-neutral.
-
-Inspected snapshots:
-
-- AgentPlat HEAD `0142d6e607eec75c0464c13949df8c2d95b48f1e`, with substantial existing
-  tracked and untracked local changes. A commit alone does not identify these bytes.
-- agents-grishen HEAD `0d72b9a`, also with local changes. Application root relative
-  to that repository is `Doot_React_v2.2.0/Admin/web` (called `web/` below).
-- No production database, deployment, registry tag or real notification delivery
-  was checked. Local dependency metadata is not proof of deployed state.
-- The existing collective capability baseline and research evidence boundaries
-  remain unchanged. This proposal makes no production-scale validation claim.
+Compose AgentPlat primitives into agents that retain verified knowledge,
+preferences and work obligations, review their outputs, and propose controlled
+instruction improvements. The design describes source and integration boundaries.
+Provider operation, database durability and deployment require host verification.
 
 ## Capability matrix
 
@@ -69,66 +47,21 @@ Canonical source evidence:
 - [Events](../../packages/events/README.md), [attention](../../packages/rooms/src/attention-signals.ts),
   [purpose missions](../../packages/rooms/src/purpose-missions.ts).
 
-## Consumer audit: corrections to the initial conceptual design
+## Consumer integration boundaries
 
-### Installed artifacts are not described by the lockfile alone
+A package manifest, lockfile, installed preview cohort and deployed byte set
+describe different stages of adoption. Select a coordinated artifact cohort,
+record its hashes and source status, verify a clean consumer install and public
+imports, and check migration compatibility before deployment.
 
-The consumer manifest pins twelve direct AgentPlat dependencies to `1.1.0`,
-including workflows and their PostgreSQL/Rooms adapters. Its lockfile contains
-both `1.1.0` and `1.2.0` AgentPlat packages, including nested copies.
+Bind verified tenant and actor identity separately. Personal data remains subject
+to actor authorization even when several actors share a tenant. Pin immutable
+skill revisions to reconstruct historical execution.
 
-The local `.agentplat-preview/source.json` records 25 packages built from the
-dirty AgentPlat snapshot above. A read-only comparison verified their archive
-SHA-256 values against that receipt and compared 1,965 packaged `dist/` and
-`package.json` files against installed files: zero mismatches. This does not
-detect additional unlisted installed files or verify a clean install.
-
-Consequently, manifest version `1.1.0`, lockfile resolution and installed preview
-bytes are different evidence. Do not infer a published export or reproducible
-consumer from a version string. No preview install script was executed in this audit.
-
-Acceptance before implementation adoption: choose an exact coordinated artifact
-cohort; record hashes and source status; prove an isolated consumer installation,
-public imports, type checking and migration compatibility. Record the deployed
-cohort separately. Those are future adoption checks, not completed claims here.
-
-### The product already owns identity and catalogs
-
-`web/src/server/db.ts` uses one deployment-wide `TENANT_ID` and authorizes Room
-ownership through `metadata.ownerSub`. Catalogs are partitioned by `owner_sub`.
-`web/src/server/agent-runtime.ts` passes only `tenantId` to the runtime, while
-owner identity also travels separately through usage and tool integrations.
-
-This is not an organization-membership model. Do not turn existing tenant-wide
-organization memory into shared user memory: it could span independent owners.
-Preserve current owner isolation until explicit shared memberships exist.
-
-`web/src/server/skill-catalog.ts` updates skill JSON in place. Message execution
-loads current agent instructions and assigned enabled skills. The README's older
-snapshot wording is insufficient to describe the inspected local execution path.
-Historical execution cannot be reconstructed merely from a current skill ID.
-
-### Background replies and notifications already exist
-
-`web/src/server/pwa/storage.ts` supplies run identity, active-room serialization,
-atomic claims, persisted events, terminal completion and notification outbox.
-`worker.ts` runs independently of a browser connection; `push.ts` dispatches
-device notifications with retry handling. Planner also has an outbox integration.
-
-Recovery deliberately marks expired running replies failed instead of replaying
-potential tool effects. Terminal PWA run records are cleaned after seven days.
-This queue is therefore neither a resumable research workflow nor a permanent
-learning/evaluation ledger. Preserve it for chat delivery; use existing AgentPlat
-workflows for multi-stage research. Maintain an explicit correlation between
-product response ID, workflow run and task attempt rather than two authorities
-for the same work state.
-
-### Usage accounting already exists
-
-`web/src/server/usage-ledger.ts`, `usage-fetch.ts` and `web/src/lib/usage.ts`
-record provider usage, owner and execution attribution, unknown costs and monthly
-summaries. Reuse this ledger and its UI. Define a mapping to `TaskUsageV1`; an
-aggregate is a projection of provider calls, not an additional charge.
+Reuse the host's reply worker and notification outbox for chat delivery. Use
+durable workflow attempts, leases and receipts for multi-stage work and recovery.
+Correlate reply, workflow and task identifiers. Account for each provider charge
+once, and use `TaskUsageV1` as an attributable projection of the underlying usage.
 
 ## Minimal architecture
 
@@ -261,13 +194,12 @@ promotion remains a separate decision from instruction quality improvement.
 
 ## Incremental acceptance plan
 
-Framework implementation and its acceptance contracts belong to this task. The
-consumer-owned portions of each stage must be handled in the separate Agents
-Grishen task. No message or change has been sent to that task by this audit.
+The framework supplies the execution contracts. The host qualifies its own
+identity, persistence and operational integrations.
 
 | Stage | Owner and scope | Acceptance |
 | --- | --- | --- |
-| 0: evidence | Integration design | Distinguish manifests, lockfile, installed cohort and deployed bytes. Local cohort comparison completed; clean install and production parity remain unverified. |
+| 0: evidence | Integration design | Distinguish manifests, lockfile, installed cohort and deployed bytes. Record clean install and deployment parity. |
 | 1: identity/memory | Framework contracts + product principal mapping | Two users in one tenant cannot read each other's personal memory via context or tools; sharing requires membership; cross-Room agent identity is stable; expiry/correction applies everywhere; concurrent revision writes conflict deterministically. |
 | 2: research/review | Specialized service + workflow host | Source revisions remain addressable; one logical scheduled review per obligation; restart recovers task state; stale lease cannot settle; cancellation stops pending work; uncertain effects require reconciliation. |
 | 3: outcome loop | Product + specialized evaluator | Outcomes reject substituted bindings; feedback provenance is authenticated; adjudication prevents duplicate samples; stale/missing evidence is visible; no retrospective change of forecast criterion. |
@@ -283,23 +215,7 @@ deduplication-horizon plan before continuous high-volume operation.
 
 ## Verification performed and remaining limits
 
-Executed in the consumer application directory:
-
-```sh
-env -u PWA_TEST_DATABASE_URL node --test scripts/skills.test.mjs scripts/pwa.test.mjs scripts/usage.test.mjs
-```
-
-Result: 20 passed, 0 failed. Tests use local/in-memory and mocked integrations;
-the PostgreSQL PWA option was explicitly disabled. These verify skill assignment
-and ownership, queue/reconnect behavior, notification retry behavior, and usage
-attribution/accounting in their bounded fixtures. No live provider, push delivery
-or database durability was validated.
-
-The read-only artifact comparison described above verified 25 archives and 1,965
-installed files. No dependencies were installed or changed. AgentPlat source
-tests were inspected in the preceding analysis, not rerun as part of this document.
-
-Remaining adoption evidence: reproducible clean consumer, exact public export
-availability, coordinated migration head, real PostgreSQL restart/concurrency
-checks, deployment cohort comparison and real-device notification acceptance.
-These are explicit follow-on checks; they do not block completion of this design.
+The public source and tests linked above establish the repository surfaces for
+the design. For adoption, verify reproducible clean installation, public export
+availability, migration status, PostgreSQL restart and concurrency, deployment
+byte identity and notification delivery on the selected host.

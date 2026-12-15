@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import {
+  loadRoomMigrations,
+  roomMigrationLedgers,
+  roomMigrationVersion,
+} from "./migration-inventory.js";
 import { AgentPlatError } from "@agentplat/core";
 import {
   defaultPostgresSchema,
@@ -293,30 +297,10 @@ export class PostgresScheduledFollowupStoreV1 implements ScheduledFollowupStoreV
   }
 }
 
-const applicationId = "@agentplat/planner-operations";
-async function migrations() {
-  return [
-    {
-      version: 1,
-      name: "001_planner_operations",
-      destructiveDown: true,
-      up: await readFile(
-        new URL(
-          "../migrations/planner-operations/001_planner_operations.up.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-      down: await readFile(
-        new URL(
-          "../migrations/planner-operations/001_planner_operations.down.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    },
-  ];
-}
+const ledger = roomMigrationLedgers["planner-operations"];
+const { applicationId } = ledger;
+const currentMigrationVersion = roomMigrationVersion(ledger.entries.at(-1)!);
+
 export async function runPlannerOperationsMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
@@ -324,7 +308,7 @@ export async function runPlannerOperationsMigrations(
   return runPostgresMigrations(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export async function getPlannerOperationsMigrationStatus(
@@ -334,13 +318,13 @@ export async function getPlannerOperationsMigrationStatus(
   return getPostgresMigrationStatus(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export function plannerOperationsRollbackConfirmation(
   schema = defaultPostgresSchema,
 ) {
-  return postgresRollbackConfirmation(applicationId, schema, 1);
+  return postgresRollbackConfirmation(applicationId, schema, currentMigrationVersion);
 }
 export async function rollbackPlannerOperationsMigrations(
   pool: Pool,
@@ -355,6 +339,6 @@ export async function rollbackPlannerOperationsMigrations(
     applicationId,
     ...options,
     createSchema: false,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }

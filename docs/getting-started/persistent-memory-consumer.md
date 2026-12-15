@@ -32,6 +32,10 @@ const memory = new MemoryRevisionServiceV1(
 
 Use the host's explicit migration process and choose `createSchema: true` only when deliberately creating the schema. The independent migration application ID is `@agentplat/room-memory-revisions`, version 1; it creates `memory_revision_heads` and `memory_revisions`, does not advance the Room ledger, and does not convert `memory_entries`. Adapter construction does not migrate automatically. Migration rollback is destructive and requires explicit data-loss consent; use service revisions for correction/retirement.
 
+With a package version that exposes `checkRoomPostgresMigrationReadiness`, a
+deployment using the main Room schema can select `memory-revisions` in the
+[pre-start migration check](../agent-rooms-postgres-migration.md#check-before-starting-workers).
+
 A backfill must explicitly map each legacy subject to a verified stable agent and choose an authorized audience. Never infer private ownership from tenant IDs. Use stable import operation IDs and evidence references in any separately reviewed backfill.
 
 ## Authorization and execution evidence

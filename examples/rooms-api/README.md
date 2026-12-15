@@ -2,8 +2,8 @@
 
 This is the smallest deployable AgentPlat application: a Hono API backed by
 PostgreSQL, the public Room domain service, an in-process event bus, and the
-deterministic mock runtime. It makes no external model calls and imports no
-any service operated by AgentPlat or other private code.
+deterministic mock runtime. It makes no external model calls and does not depend on
+services operated by AgentPlat or on private code.
 
 Use it as a runnable example, a local development server, or the starting
 point for a self-hosted agentic platform. Each infrastructure boundary is
@@ -37,22 +37,27 @@ worst-case input cost, including retries, before each request.
 
 ## Start with Docker
 
-Requirements: Docker Engine with Compose v2.
+Requirements: Docker Engine with BuildKit and Compose v2 with support for `up --wait`.
+Run these commands from the repository root.
 
 ```sh
-cd examples/rooms-api
-cp .env.example .env
-docker compose up --build -d
-docker compose logs -f api
+sh examples/rooms-api/scripts/compose-up.sh
 ```
 
-Compose starts PostgreSQL, waits for it to become healthy, applies the public
-Room migration once, and only then starts the API. Check it from another
-terminal:
+Compose starts PostgreSQL, waits for it to become healthy, runs the Room
+migrations, and then starts the API. PostgreSQL and the API publish host ports
+on IPv4 loopback by default. To deliberately use another host interface, set
+`POSTGRES_BIND_ADDRESS` or `API_BIND_ADDRESS` in `.env`. The example trusts its
+tenant header and is intended for local development.
+
+The runtime image contains the compiled application dependency closure and
+migration SQL. Both the API and the one-shot migration run as the `node` user.
+
+Check the API from another terminal:
 
 ```sh
-curl --fail http://localhost:3000/health
-bash scripts/demo.sh
+curl --fail http://localhost:3000/ready
+bash examples/rooms-api/scripts/demo.sh
 ```
 
 The demo runs the complete vertical slice and prints the resulting Room
@@ -86,13 +91,13 @@ process over the same PostgreSQL state.
 Stop the application without deleting data:
 
 ```sh
-docker compose down
+docker compose -f examples/rooms-api/compose.yaml down
 ```
 
 To delete the local PostgreSQL volume and start from an empty database:
 
 ```sh
-docker compose down --volumes
+docker compose -f examples/rooms-api/compose.yaml down --volumes
 ```
 
 ## Run directly on Node.js
@@ -102,9 +107,8 @@ and a reachable PostgreSQL instance.
 From the repository root:
 
 ```sh
-corepack pnpm install
-corepack pnpm run build
-corepack pnpm --dir examples/rooms-api install --frozen-lockfile --ignore-workspace
+corepack pnpm install --frozen-lockfile
+corepack pnpm run demo:rooms:prepare
 ```
 
 Then load the local settings and run the migration:
@@ -143,7 +147,22 @@ variables so credentials do not need to be embedded in a URL.
 
 ## HTTP API
 
-`GET /health` is public. Every other endpoint requires a trusted tenant header:
+`GET /health` and `GET /ready` are public. Use `/health` for liveness and
+`/ready` for traffic admission. Readiness needs a working PostgreSQL connection,
+the expected Room migration ledger, and a successful worker discovery cycle.
+It responds with HTTP 503 and a generic status while dependencies are
+unavailable. Compose uses readiness for its API health check.
+
+On SIGINT, SIGTERM, or an unexpected worker failure, the process stops
+accepting connections and discovering new assignments. It drains active work,
+closes remaining HTTP streams after eight seconds and exits unsuccessfully if
+shutdown exceeds ten seconds. An unexpected worker failure also exits
+unsuccessfully so the supervisor can restart it. Work with an abandoned lease
+becomes eligible after the lease expires. See the
+[operations runbook](observability/README.md) for optional traces, metrics,
+alert drills and recovery procedures.
+
+Room routes require a trusted tenant header.
 
 ```http
 X-Agentplat-Tenant-Id: acme

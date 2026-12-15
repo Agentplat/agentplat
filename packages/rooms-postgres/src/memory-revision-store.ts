@@ -1,8 +1,14 @@
-import { readFile } from "node:fs/promises";
+import {
+  loadRoomMigrations,
+  roomMigrationLedgers,
+  roomMigrationVersion,
+} from "./migration-inventory.js";
 import {
   validateMemoryRevisionV1,
   memoryRevisionFollowsV1,
-  type MemoryRevisionStoreV1,
+  memoryRevisionPageRangeV1,
+  type MemoryRevisionPageOptionsV1,
+  type PagedMemoryRevisionStoreV1,
   type MemoryRevisionV1,
 } from "@agentplat/rooms";
 import {
@@ -17,7 +23,7 @@ import {
 import type { Pool } from "pg";
 
 /** Head and immutable revision/audit event commit in one transaction. */
-export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
+export class PostgresMemoryRevisionStoreV1 implements PagedMemoryRevisionStoreV1 {
   private readonly schema: string;
   constructor(
     private readonly pool: Pool,
@@ -49,6 +55,29 @@ export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
         [t, m, r],
       )
     ).rows[0]?.record;
+  }
+  async listRevisions(
+    t: string,
+    m: string,
+    options?: MemoryRevisionPageOptionsV1,
+  ) {
+    const head = await this.head(t, m);
+    const { after, end, nextCursor } = memoryRevisionPageRangeV1(
+      head?.revision ?? 0,
+      options,
+    );
+    const records =
+      after === end
+        ? []
+        : (
+            await this.pool.query<{ record: MemoryRevisionV1 }>(
+              `SELECT record FROM ${this.schema}.memory_revisions
+         WHERE tenant_id=$1 AND memory_id=$2 AND revision>$3 AND revision<=$4
+         ORDER BY revision`,
+              [t, m, after, end],
+            )
+          ).rows.map(({ record }) => record);
+    return { records, nextCursor };
   }
   async operation(
     t: string,
@@ -116,30 +145,10 @@ export class PostgresMemoryRevisionStoreV1 implements MemoryRevisionStoreV1 {
     }
   }
 }
-const applicationId = "@agentplat/room-memory-revisions";
-async function migrations() {
-  return [
-    {
-      version: 1,
-      name: "001_memory_revisions",
-      destructiveDown: true,
-      up: await readFile(
-        new URL(
-          "../migrations/memory-revisions/001_memory_revisions.up.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-      down: await readFile(
-        new URL(
-          "../migrations/memory-revisions/001_memory_revisions.down.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    },
-  ];
-}
+const ledger = roomMigrationLedgers["memory-revisions"];
+const { applicationId } = ledger;
+const currentMigrationVersion = roomMigrationVersion(ledger.entries.at(-1)!);
+
 export async function runMemoryRevisionMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
@@ -147,7 +156,7 @@ export async function runMemoryRevisionMigrations(
   return runPostgresMigrations(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export async function getMemoryRevisionMigrationStatus(
@@ -157,13 +166,13 @@ export async function getMemoryRevisionMigrationStatus(
   return getPostgresMigrationStatus(pool, {
     applicationId,
     ...options,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }
 export function memoryRevisionRollbackConfirmation(
   schema = defaultPostgresSchema,
 ) {
-  return postgresRollbackConfirmation(applicationId, schema, 1);
+  return postgresRollbackConfirmation(applicationId, schema, currentMigrationVersion);
 }
 export async function rollbackMemoryRevisionMigrations(
   pool: Pool,
@@ -178,6 +187,6 @@ export async function rollbackMemoryRevisionMigrations(
     applicationId,
     ...options,
     createSchema: false,
-    migrations: await migrations(),
+    migrations: await loadRoomMigrations(ledger),
   });
 }

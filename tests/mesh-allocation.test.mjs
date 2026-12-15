@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash, webcrypto as crypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import * as coordinationApi from '@agentplat/mesh/coordination';
 
 import {
   DEFAULT_MESH_CRYPTO_POLICY,
@@ -2908,4 +2911,112 @@ test('execution schema migration initializes empty retained evidence and strict 
     () => restoreMeshAllocationState(invalid),
     /execution|record|plain/u
   );
+});
+
+// The optional reference must be a previous dist/coordination.js with its
+// sibling modules and dependencies available for the same replay.
+async function allocationReplayApis() {
+  const reference = process.env.AGENTPLAT_MESH_ALLOCATION_REFERENCE;
+  if (!reference) return [coordinationApi];
+  const previous = await import(pathToFileURL(reference).href);
+  assert.deepEqual(Object.keys(coordinationApi).sort(), Object.keys(previous).sort());
+  return [coordinationApi, previous];
+}
+
+function allocationFingerprint(allocation) {
+  return createHash('sha256').update(JSON.stringify(allocation)).digest('hex');
+}
+
+test('historical allocation snapshots preserve restoration bytes and reject corrupt shapes', async () => {
+  const apis = await allocationReplayApis();
+  for (let version = 1; version <= 6; version += 1) {
+    const source = new URL(
+      `../packages/mesh/fixtures/beta1/states/allocation-v${version}.json`,
+      import.meta.url
+    );
+    const encoded = readFileSync(source, 'utf8');
+    const state = restoreMeshAllocationState(JSON.parse(encoded));
+    const fingerprint = version < 4
+      ? 'a15ecd2eabc2c2b2b714b769069490446cb9cec6a35c45e3a4b63e7c0fa6ce53'
+      : '82a29046a3cb33e4b4dec4c617fb39e89059e69029e3ac2117937cfdae87294e';
+    for (const api of apis) {
+      const restored = api.restoreMeshAllocationState(JSON.parse(encoded));
+      assert.deepEqual(restored, state, `allocation v${version}`);
+      assert.equal(allocationFingerprint(restored), fingerprint, `allocation v${version}`);
+      assert.ok(Object.isFrozen(restored));
+      assert.ok(Object.isFrozen(restored.limits));
+      assert.ok(Object.isFrozen(restored.localOffers));
+      assert.equal(Object.getPrototypeOf(restored.localOffers), null);
+
+      const extra = JSON.parse(encoded);
+      extra.unrecognized = true;
+      delete extra.identity;
+      assert.throws(() => api.restoreMeshAllocationState(extra), {
+        name: 'TypeError',
+        message: 'Mesh allocation record has invalid keys',
+      });
+
+      const invalidLimit = JSON.parse(encoded);
+      invalidLimit.limits.maximumOffers = 0;
+      assert.throws(() => api.restoreMeshAllocationState(invalidLimit), {
+        name: 'RangeError',
+        message: version < 4
+          ? 'Mesh allocation limit maximumAssignmentFenceHeads is invalid'
+          : 'Mesh allocation limit maximumOffers is invalid',
+      });
+    }
+  }
+});
+
+test('restored allocation histories retain decisions, effects and fingerprints through cancellation', async () => {
+  const apis = await allocationReplayApis();
+  for (const [assignmentState, setup, logicalTime, messageId] of [
+    ['award_pending', pendingAward, 10, '6AAAAAAAAAAAAAAAAAAAAA'],
+    ['active', activeOwner, 11, '7AAAAAAAAAAAAAAAAAAAAA'],
+  ]) {
+    const { state, keys, resolver, award } = await setup();
+    const cancellation = await preparedOwnerExecution('work.cancel', keys, resolver, {
+      messageId,
+      ...(assignmentState === 'award_pending' ? { causationId: award.signed.messageId } : {}),
+      payloadPatch: {
+        cancellationId: `cancel-${assignmentState}`,
+        assignmentState,
+      },
+    });
+    const command = {
+      kind: 'allocation.execution',
+      preparedAt: logicalTime,
+      envelope: cancellation.signed,
+    };
+    const replay = (api, initial) => {
+      assert.throws(
+        () => api.evaluateMeshAllocationCommand(
+          initial, command, at, initial.coordination.lastLogicalTime - 1
+        ),
+        { name: 'RangeError', message: 'Mesh allocation logical time cannot move backwards' }
+      );
+      const accepted = api.evaluateMeshAllocationCommand(initial, command, at, logicalTime);
+      assert.equal(accepted.accepted, true, accepted.code);
+      const repeated = api.evaluateMeshAllocationCommand(accepted.state, command, at, logicalTime);
+      return [accepted, repeated];
+    };
+    const expected = replay(coordinationApi, state);
+    for (const api of apis) {
+      for (const version of [4, 6]) {
+        const allocation = downgradeAllocationSnapshot(structuredClone(state.allocation), version);
+        const restored = api.createMeshAllocationRuntimeState(
+          state.coordination,
+          state.discovery,
+          state.objectives,
+          api.restoreMeshAllocationState(allocation)
+        );
+        const actual = replay(api, restored);
+        assert.deepEqual(actual, expected, `${assignmentState}, v${version}`);
+        assert.deepEqual(
+          actual.map((outcome) => allocationFingerprint(outcome.state.allocation)),
+          expected.map((outcome) => allocationFingerprint(outcome.state.allocation))
+        );
+      }
+    }
+  }
 });

@@ -73,7 +73,7 @@ test(
       );
       assert.equal(
         (await getMigrationStatus(pool, { schema })).currentVersion,
-        20,
+        21,
       );
       assert.deepEqual(
         (await getPlannerOperationsMigrationStatus(pool, { schema }))
@@ -101,7 +101,7 @@ test(
       );
       assert.equal(
         (await getMigrationStatus(pool, { schema })).currentVersion,
-        20,
+        21,
       );
       assert.equal(
         (await runPlannerOperationsMigrations(pool, { schema })).currentVersion,

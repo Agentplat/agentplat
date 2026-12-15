@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { arch, cpus, platform, release, totalmem } from "node:os";
+import {
+  arch,
+  availableParallelism,
+  platform,
+  release,
+  totalmem,
+} from "node:os";
+import { fileURLToPath } from "node:url";
+import {
+  benchmarkRevision,
+  measureWorkload,
+} from "./mesh-benchmark-measurement.mjs";
 
 import { runMeshProtocolConformance } from "@agentplat/mesh-conformance/protocol";
 import {
@@ -42,17 +53,30 @@ import {
 
 const argumentsByName = parseArguments(process.argv.slice(2));
 const output = argumentsByName.get("--output");
-const candidateCommit = argumentsByName.get("--candidate-commit") ?? null;
-const manifest = JSON.parse(
-  await readFile(
-    new URL("../config/mesh-beta1-benchmarks.json", import.meta.url),
-    "utf8",
-  ),
+const smoke = argumentsByName.has("--smoke");
+const injectFailure = argumentsByName.has("--inject-failure");
+if (injectFailure && !smoke)
+  throw new Error("--inject-failure requires --smoke");
+const root = new URL("../", import.meta.url);
+const manifestBytes = await readFile(
+  new URL("config/mesh-beta1-benchmarks.json", root),
 );
+const manifest = JSON.parse(manifestBytes);
 validateManifest(manifest);
-
+const profiles = Object.fromEntries(
+  Object.entries(manifest.profiles).map(([name, profile]) => [
+    name,
+    smoke
+      ? {
+          ...profile,
+          samples: 3,
+          warmupSamples: 1,
+          operationsPerSample: profile.concurrency,
+        }
+      : profile,
+  ]),
+);
 const schema = `mesh_benchmark_${randomBytes(8).toString("hex")}`;
-const pool = createPostgresPool({ max: 8 });
 const scope = Object.freeze({
   tenantId: "tenant-benchmark",
   meshId: "mesh-benchmark",
@@ -61,11 +85,65 @@ const scope = Object.freeze({
 });
 const workloads = [];
 let postgresVersion = null;
+let pool;
+let schemaCreated = false;
+let migrationMs = null;
+let source = null;
+let stage = "provenance";
+let failure = null;
+let cleanupFailure = false;
+const packageVersions = {};
+
+async function measure(id, profile, inputBytes, operation) {
+  stage = id;
+  const result = await measureWorkload({
+    id,
+    profile,
+    inputBytes,
+    operation:
+      injectFailure && workloads.length === 0
+        ? (context) => {
+            if (context.phase === "measurement" && context.index === 1) {
+              throw Object.assign(new Error("Deliberate smoke failure"), {
+                code: "MESH_BENCHMARK_INJECTED",
+              });
+            }
+            return operation(context);
+          }
+        : operation,
+  });
+  workloads.push(result);
+  if (result.failure) throw new Error("Workload measurement failed");
+}
 
 try {
+  source = benchmarkRevision(
+    fileURLToPath(root),
+    argumentsByName.get("--candidate-commit"),
+    process.env.GITHUB_ACTIONS === "true"
+      ? (process.env.GITHUB_SHA ?? "")
+      : undefined,
+  );
+  for (const name of [
+    "mesh",
+    "mesh-protocol",
+    "mesh-crypto",
+    "mesh-http",
+    "mesh-postgres",
+    "mesh-conformance",
+  ]) {
+    const metadata = JSON.parse(
+      await readFile(new URL(`packages/${name}/package.json`, root)),
+    );
+    packageVersions[metadata.name] = metadata.version;
+  }
+  stage = "database_migration";
+  pool = createPostgresPool({ max: 4, connectionTimeoutMillis: 5_000 });
   const migrationStarted = performance.now();
-  await runMigrations(pool, { schema, createSchema: true });
-  const migrationMs = elapsed(migrationStarted);
+  await pool.query(`CREATE SCHEMA "${schema}"`);
+  schemaCreated = true;
+  await runMigrations(pool, { schema });
+  migrationMs = performance.now() - migrationStarted;
   postgresVersion = String(
     (await pool.query("SHOW server_version")).rows[0].server_version,
   );
@@ -73,6 +151,7 @@ try {
     schema,
     maximumPendingInboxRowsPerScope: 1_024,
   });
+  stage = "fixture_setup";
   const keys = await crypto.subtle.generateKey(MESH_SIGNATURE_ALGORITHM, true, [
     "sign",
     "verify",
@@ -101,63 +180,59 @@ try {
   const boundaryBytes = canonicalizeMeshJsonBytes(boundaryEnvelope);
   assert.equal(boundaryBytes.ok, true);
 
-  workloads.push(
-    await measure(
-      "protocol.parse.v0.typical",
-      manifest.profiles.typical,
-      fixtures.v0EnvelopeBytes.byteLength,
-      () => {
-        const parsed = parseSignedMeshEnvelope(fixtures.v0EnvelopeBytes);
-        assert.equal(parsed.ok, true);
-      },
-    ),
-    await measure(
-      "protocol.parse.v1.typical",
-      manifest.profiles.typical,
-      fixtures.v1EnvelopeBytes.byteLength,
-      () => {
-        const parsed = parseSignedMeshEnvelope(fixtures.v1EnvelopeBytes);
-        assert.equal(parsed.ok, true);
-      },
-    ),
-    await measure(
-      "protocol.canonicalize.v1.boundary",
-      manifest.profiles.boundary,
-      boundaryBytes.value.byteLength,
-      () => {
-        const canonical = canonicalizeMeshJsonBytes(boundaryEnvelope);
-        assert.equal(canonical.ok, true);
-      },
-    ),
+  await measure(
+    "protocol.parse.v0.typical",
+    profiles.typical,
+    fixtures.v0EnvelopeBytes.byteLength,
+    () => {
+      const parsed = parseSignedMeshEnvelope(fixtures.v0EnvelopeBytes);
+      assert.equal(parsed.ok, true);
+    },
+  );
+  await measure(
+    "protocol.parse.v1.typical",
+    profiles.typical,
+    fixtures.v1EnvelopeBytes.byteLength,
+    () => {
+      const parsed = parseSignedMeshEnvelope(fixtures.v1EnvelopeBytes);
+      assert.equal(parsed.ok, true);
+    },
+  );
+  await measure(
+    "protocol.canonicalize.v1.boundary",
+    profiles.boundary,
+    boundaryBytes.value.byteLength,
+    () => {
+      const canonical = canonicalizeMeshJsonBytes(boundaryEnvelope);
+      assert.equal(canonical.ok, true);
+    },
   );
 
   let cryptoSequence = 10_000;
-  workloads.push(
-    await measure(
-      "crypto.hash_sign_verify.typical",
-      manifest.profiles.typical,
-      fixtures.v1EnvelopeBytes.byteLength,
-      async () => {
-        cryptoSequence += 1;
-        const envelope = await signedPing({
-          privateKey: keys.privateKey,
-          messageId: messageId(cryptoSequence),
-          wireVersion: MESH_WIRE_VERSION,
-          sequence: cryptoSequence,
-        });
-        assert.match(
-          await computeMeshPayloadHash({ payload: envelope.payload }),
-          /^sha256:/u,
-        );
-        const verified = await verifyMeshEnvelope({
-          envelope,
-          resolver,
-          policy: DEFAULT_MESH_CRYPTO_POLICY,
-          verifiedAt: "2026-08-01T00:00:01Z",
-        });
-        assert.equal(verified.verified, true);
-      },
-    ),
+  await measure(
+    "crypto.hash_sign_verify.typical",
+    profiles.async,
+    fixtures.v1EnvelopeBytes.byteLength,
+    async () => {
+      cryptoSequence += 1;
+      const envelope = await signedPing({
+        privateKey: keys.privateKey,
+        messageId: messageId(cryptoSequence),
+        wireVersion: MESH_WIRE_VERSION,
+        sequence: cryptoSequence,
+      });
+      assert.match(
+        await computeMeshPayloadHash({ payload: envelope.payload }),
+        /^sha256:/u,
+      );
+      const verified = await verifyMeshEnvelope({
+        envelope,
+        resolver,
+        policy: DEFAULT_MESH_CRYPTO_POLICY,
+        verifiedAt: "2026-08-01T00:00:01Z",
+      });
+      assert.equal(verified.verified, true);
+    },
   );
 
   const negotiationScope = Object.freeze({
@@ -175,24 +250,27 @@ try {
     ]),
   ];
   let cardIndex = 0;
-  workloads.push(
-    await measure(
-      "negotiation.mixed_cohort.typical",
-      manifest.profiles.typical,
-      Buffer.byteLength(JSON.stringify(cards)),
-      () => {
-        const selected = selectMeshPeerWireVersion({
-          ...negotiationScope,
-          policy,
-          peerCard: cards[cardIndex++ % cards.length],
-        });
-        assert.equal(selected.selected, true);
-      },
-    ),
+  await measure(
+    "negotiation.mixed_cohort.typical",
+    profiles.typical,
+    Buffer.byteLength(JSON.stringify(cards)),
+    () => {
+      const selected = selectMeshPeerWireVersion({
+        ...negotiationScope,
+        policy,
+        peerCard: cards[cardIndex++ % cards.length],
+      });
+      assert.equal(selected.selected, true);
+    },
   );
 
-  let accepted = 0;
-  const accept = async () => ({ accepted: true, duplicate: accepted++ > 0 });
+  stage = "http_fixture_setup";
+  const acceptedIds = new Set();
+  const accept = (envelope) => {
+    const duplicate = acceptedIds.has(envelope.messageId);
+    acceptedIds.add(envelope.messageId);
+    return { accepted: true, duplicate };
+  };
   const handlers = {
     [MESH_PREVIOUS_WIRE_VERSION]: createMeshHttpHandler({
       target: scope,
@@ -223,114 +301,121 @@ try {
       httpEnvelopes[MESH_WIRE_VERSION],
     ).value,
   };
-  let httpIndex = 0;
-  workloads.push(
-    await measure(
-      "http.ingress_exact_retry.typical",
-      manifest.profiles.typical,
-      fixtures.v1EnvelopeBytes.byteLength,
-      async () => {
-        const useV0 = httpIndex++ % 2 === 0;
-        const wireVersion = useV0
-          ? MESH_PREVIOUS_WIRE_VERSION
-          : MESH_WIRE_VERSION;
-        const body = httpBytes[wireVersion];
-        const path = useV0 ? MESH_HTTP_V0_PATH : MESH_HTTP_V1_PATH;
-        const response = await handlers[wireVersion](
-          new Request(`http://127.0.0.1${path}`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body,
-          }),
-        );
-        assert.equal(response.status, 202);
-      },
-    ),
+  const ingress = async (wireVersion) => {
+    const path =
+      wireVersion === MESH_PREVIOUS_WIRE_VERSION
+        ? MESH_HTTP_V0_PATH
+        : MESH_HTTP_V1_PATH;
+    const response = await handlers[wireVersion](
+      new Request(`http://127.0.0.1${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: httpBytes[wireVersion],
+      }),
+    );
+    assert.equal(response.status, 202);
+  };
+  await ingress(MESH_PREVIOUS_WIRE_VERSION);
+  await ingress(MESH_WIRE_VERSION);
+  assert.equal(acceptedIds.size, 2);
+  await measure(
+    "http.ingress_exact_retry.typical",
+    profiles.typical,
+    {
+      v0: httpBytes[MESH_PREVIOUS_WIRE_VERSION].byteLength,
+      v1: httpBytes[MESH_WIRE_VERSION].byteLength,
+    },
+    async ({ totalIndex }) => {
+      await ingress(
+        totalIndex % 2 === 0 ? MESH_PREVIOUS_WIRE_VERSION : MESH_WIRE_VERSION,
+      );
+      assert.equal(acceptedIds.size, 2);
+    },
   );
 
-  const postgresProfile = manifest.profiles.postgres;
-  const inboundEnvelopes = await Promise.all(
-    Array.from({ length: postgresProfile.samples }, (_, index) =>
-      signedPing({
+  const postgresProfile = profiles.postgres;
+  stage = "receipt_fixture_setup";
+  const inboundEnvelopes = [];
+  const receiptCount =
+    (postgresProfile.samples + postgresProfile.warmupSamples) *
+    postgresProfile.operationsPerSample;
+  for (let index = 0; index < receiptCount; index += 1) {
+    inboundEnvelopes.push(
+      await signedPing({
         privateKey: keys.privateKey,
         messageId: messageId(20_000 + index),
         wireVersion: MESH_WIRE_VERSION,
         sequence: 20_000 + index,
       }),
-    ),
-  );
+    );
+  }
   let receiptIndex = 0;
-  workloads.push(
-    await measure(
-      "postgres.receipt.typical",
-      postgresProfile,
-      canonicalizeMeshJsonBytes(inboundEnvelopes[0]).value.byteLength,
-      async () => {
-        const received = await repository.receive({
-          scope,
-          envelope: inboundEnvelopes[receiptIndex++],
-        });
-        assert.equal(received.accepted, true);
-        assert.equal(received.duplicate, false);
-      },
-    ),
+  await measure(
+    "postgres.receipt.typical",
+    postgresProfile,
+    canonicalizeMeshJsonBytes(inboundEnvelopes[0]).value.byteLength,
+    async () => {
+      const received = await repository.receive({
+        scope,
+        envelope: inboundEnvelopes[receiptIndex++],
+      });
+      assert.equal(received.accepted, true);
+      assert.equal(received.duplicate, false);
+    },
   );
 
   let transitionIndex = 0;
-  workloads.push(
-    await measure(
-      "postgres.claim_transition_journal_outbox.typical",
-      postgresProfile,
-      canonicalizeMeshJsonBytes(inboundEnvelopes[0]).value.byteLength,
-      async () => {
-        const [inbox] = await repository.claimInbox({
-          scope,
-          workerId: "benchmark-transition",
-          limit: 1,
-          leaseDurationMs: 30_000,
-        });
-        assert.ok(inbox);
-        const index = transitionIndex++;
-        const outgoing = await signedPing({
-          privateKey: keys.privateKey,
-          messageId: messageId(30_000 + index),
-          wireVersion: MESH_WIRE_VERSION,
-          sequence: 30_000 + index,
-          senderPeerId: "peer-b",
-          senderInstanceId: scope.instanceId,
-          audiencePeerId: "peer-a",
-        });
-        const committed = await repository.commitInboxTransition({
-          inbox,
-          expectedSnapshotRevision: index,
-          transitionId: `benchmark-transition-${index}`,
-          outcome: "applied",
-          nextState: { count: index + 1 },
-          journal: [
-            { entryId: `benchmark-journal-${index}`, kind: "inbox.applied" },
-          ],
-          outbox: [
-            { effectId: `benchmark-effect-${index}`, envelope: outgoing },
-          ],
-        });
-        assert.equal(committed.committed, true);
-        const [outbox] = await repository.claimOutbox({
-          scope,
-          workerId: "benchmark-outbox",
-          limit: 1,
-          leaseDurationMs: 30_000,
-        });
-        assert.ok(outbox);
-        assert.equal(
-          await repository.settleOutbox({
-            outbox,
-            settlement: { disposition: "delivered" },
-          }),
-          true,
-        );
-      },
-    ),
+  await measure(
+    "postgres.claim_transition_journal_outbox.typical",
+    postgresProfile,
+    canonicalizeMeshJsonBytes(inboundEnvelopes[0]).value.byteLength,
+    async () => {
+      const [inbox] = await repository.claimInbox({
+        scope,
+        workerId: "benchmark-transition",
+        limit: 1,
+        leaseDurationMs: 30_000,
+      });
+      assert.ok(inbox);
+      const index = transitionIndex++;
+      const outgoing = await signedPing({
+        privateKey: keys.privateKey,
+        messageId: messageId(30_000 + index),
+        wireVersion: MESH_WIRE_VERSION,
+        sequence: 30_000 + index,
+        senderPeerId: "peer-b",
+        senderInstanceId: scope.instanceId,
+        audiencePeerId: "peer-a",
+      });
+      const committed = await repository.commitInboxTransition({
+        inbox,
+        expectedSnapshotRevision: index,
+        transitionId: `benchmark-transition-${index}`,
+        outcome: "applied",
+        nextState: { count: index + 1 },
+        journal: [
+          { entryId: `benchmark-journal-${index}`, kind: "inbox.applied" },
+        ],
+        outbox: [{ effectId: `benchmark-effect-${index}`, envelope: outgoing }],
+      });
+      assert.equal(committed.committed, true);
+      const [outbox] = await repository.claimOutbox({
+        scope,
+        workerId: "benchmark-outbox",
+        limit: 1,
+        leaseDurationMs: 30_000,
+      });
+      assert.ok(outbox);
+      assert.equal(
+        await repository.settleOutbox({
+          outbox,
+          settlement: { disposition: "delivered" },
+        }),
+        true,
+      );
+    },
   );
+  stage = "journal_verification";
   assert.equal(
     await verifyMeshDurableJournal({
       entries: await repository.inspectJournal({ scope, limit: 256 }),
@@ -338,6 +423,7 @@ try {
     true,
   );
 
+  stage = "snapshot_setup";
   const snapshotFormat = "application/vnd.agentplat.benchmark-state+json";
   const registry = createMeshDurableSnapshotCodecRegistry([
     {
@@ -368,126 +454,120 @@ try {
     snapshotSchemaVersion: 1,
     committedAt: "2026-08-01T00:00:00Z",
   });
-  workloads.push(
-    await measure(
-      "snapshot.migrate_restore.boundary",
-      manifest.profiles.boundary,
-      Buffer.byteLength(JSON.stringify(legacySnapshot)),
-      async () => {
-        const migrated = await registry.migrate(legacySnapshot);
-        assert.equal(migrated.descriptor.schemaVersion, 2);
-      },
-    ),
+  await measure(
+    "snapshot.migrate_restore.boundary",
+    profiles.boundary,
+    Buffer.byteLength(JSON.stringify(legacySnapshot)),
+    async () => {
+      const migrated = await registry.migrate(legacySnapshot);
+      assert.equal(migrated.descriptor.schemaVersion, 2);
+    },
   );
 
+  stage = "conformance_setup";
   const protocolFactory = await createProtocolFactory(fixtures);
-  workloads.push(
-    await measure(
-      "conformance.protocol_runner.typical",
-      {
-        ...manifest.profiles.typical,
-        operationsPerSample: 1,
-        samples: Math.min(5, manifest.profiles.typical.samples),
-      },
-      fixtures.v0EnvelopeBytes.byteLength + fixtures.v1EnvelopeBytes.byteLength,
-      async () => {
-        const results = await runMeshProtocolConformance({
-          factory: protocolFactory,
-          fixtures,
-          declaredCapabilities: [
-            "protocol.v0.read",
-            "protocol.v1.read",
-            "protocol.v0.write",
-            "protocol.v1.write",
-            "protocol.canonical",
-          ],
-          timeoutMs: 5_000,
-        });
-        assert.equal(
-          results.every(
-            (result) =>
-              result.outcome === "passed" || result.outcome === "not_declared",
-          ),
-          true,
-        );
-      },
-    ),
+  await measure(
+    "conformance.protocol_runner.typical",
+    profiles.conformance,
+    fixtures.v0EnvelopeBytes.byteLength + fixtures.v1EnvelopeBytes.byteLength,
+    async () => {
+      const results = await runMeshProtocolConformance({
+        factory: protocolFactory,
+        fixtures,
+        declaredCapabilities: [
+          "protocol.v0.read",
+          "protocol.v1.read",
+          "protocol.v0.write",
+          "protocol.v1.write",
+          "protocol.canonical",
+        ],
+        timeoutMs: 5_000,
+      });
+      assert.equal(
+        results.every(
+          (result) =>
+            result.outcome === "passed" || result.outcome === "not_declared",
+        ),
+        true,
+      );
+    },
   );
 
+  stage = "workload_coverage";
   assert.deepEqual(
     workloads.map(({ id }) => id),
     manifest.workloads,
   );
-  const report = {
-    schemaVersion: 1,
-    releaseVersion: manifest.releaseVersion,
-    candidateCommit,
-    status: "passed",
-    diagnosticOnly: true,
-    environment: {
-      node: process.version,
-      postgres: postgresVersion,
-      os: `${platform()} ${release()}`,
-      architecture: arch(),
-      cpuCount: cpus().length,
-      memoryBytes: totalmem(),
-    },
-    migrationMs,
-    workloads,
-    summary: {
-      workloadCount: workloads.length,
-      errorCount: workloads.reduce((sum, item) => sum + item.errorCount, 0),
-      correctnessViolations: 0,
-    },
-    interpretation:
-      "Diagnostic measurements for this environment; not a universal service-level objective.",
+} catch (error) {
+  failure = {
+    stage,
+    reason:
+      workloads.at(-1)?.failure?.reason ??
+      (error?.code === "ERR_ASSERTION"
+        ? "correctness_assertion_failed"
+        : `${stage}_failed`),
   };
-  const serialized = `${JSON.stringify(report, null, 2)}\n`;
-  if (output === undefined) process.stdout.write(serialized);
-  else await writeFile(output, serialized, { encoding: "utf8", mode: 0o644 });
 } finally {
-  if (/^mesh_benchmark_[a-f0-9]{16}$/u.test(schema)) {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-  }
-  await pool.end();
-}
-
-async function measure(id, profile, inputBytes, operation) {
-  const durations = [];
-  let errorCount = 0;
-  for (let sample = 0; sample < profile.samples; sample += 1) {
-    const started = performance.now();
+  if (pool) {
     try {
-      for (
-        let operationIndex = 0;
-        operationIndex < profile.operationsPerSample;
-        operationIndex += 1
-      ) {
-        await operation();
+      if (schemaCreated) await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    } catch {
+      cleanupFailure = true;
+    } finally {
+      try {
+        await pool.end();
+      } catch {
+        cleanupFailure = true;
       }
-    } catch (error) {
-      errorCount += 1;
-      throw error;
     }
-    durations.push(elapsed(started));
   }
-  const sorted = [...durations].sort((left, right) => left - right);
-  const totalOperations = profile.samples * profile.operationsPerSample;
-  const totalMilliseconds = durations.reduce((sum, value) => sum + value, 0);
-  return Object.freeze({
-    id,
-    samples: profile.samples,
-    operationsPerSample: profile.operationsPerSample,
-    concurrency: profile.concurrency,
-    inputBytes,
-    medianMs: percentile(sorted, 0.5),
-    p95Ms: percentile(sorted, 0.95),
-    p99Ms: percentile(sorted, 0.99),
-    throughputOperationsPerSecond: round(
-      totalOperations / Math.max(totalMilliseconds / 1_000, 0.000_001),
+}
+if (cleanupFailure)
+  failure ??= { stage: "database_cleanup", reason: "cleanup_failed" };
+const report = {
+  schemaVersion: 2,
+  profileReleaseVersion: manifest.releaseVersion,
+  protocol: {
+    name: MESH_PROTOCOL,
+    wireVersions: [MESH_PREVIOUS_WIRE_VERSION, MESH_WIRE_VERSION],
+  },
+  packageVersions,
+  source,
+  manifestSha256: createHash("sha256").update(manifestBytes).digest("hex"),
+  mode: smoke ? "smoke" : "standard",
+  status: failure ? "failed" : "passed",
+  failure,
+  cleanupFailure,
+  diagnosticOnly: true,
+  environment: {
+    node: process.version,
+    postgres: postgresVersion,
+    os: `${platform()} ${release()}`,
+    architecture: arch(),
+    availableParallelism: availableParallelism(),
+    memoryBytes: totalmem(),
+  },
+  migrationMs,
+  profiles,
+  plannedWorkloads: manifest.workloads,
+  workloads,
+  summary: {
+    workloadCount: workloads.length,
+    completedOperations: workloads.reduce(
+      (sum, item) => sum + item.completedOperations,
+      0,
     ),
-    errorCount,
-  });
+    errorCount: workloads.reduce((sum, item) => sum + item.errorCount, 0),
+  },
+};
+const serialized = `${JSON.stringify(report, null, 2)}\n`;
+if (output === undefined) process.stdout.write(serialized);
+else await writeFile(output, serialized, { encoding: "utf8", flag: "wx" });
+if (failure) {
+  process.stderr.write(
+    `Mesh benchmark failed at ${failure.stage}: ${failure.reason}\n`,
+  );
+  process.exitCode = 1;
 }
 
 async function signedPing({
@@ -663,20 +743,6 @@ function messageId(value) {
   return bytes.toString("base64url");
 }
 
-function elapsed(started) {
-  return round(performance.now() - started);
-}
-
-function percentile(sorted, fraction) {
-  return sorted[
-    Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)
-  ];
-}
-
-function round(value) {
-  return Math.round(value * 100) / 100;
-}
-
 function validateManifest(value) {
   if (
     value?.schemaVersion !== 1 ||
@@ -692,15 +758,27 @@ function validateManifest(value) {
       !Number.isSafeInteger(profile.samples) ||
       profile.samples < 1 ||
       profile.samples > 256 ||
+      !Number.isSafeInteger(profile.warmupSamples) ||
+      profile.warmupSamples < 1 ||
+      profile.warmupSamples > 16 ||
       !Number.isSafeInteger(profile.operationsPerSample) ||
       profile.operationsPerSample < 1 ||
       profile.operationsPerSample > 256 ||
       !Number.isSafeInteger(profile.concurrency) ||
       profile.concurrency < 1 ||
-      profile.concurrency > 64
+      profile.concurrency > 8 ||
+      profile.concurrency > profile.operationsPerSample
     ) {
       throw new RangeError("Invalid Mesh Beta 1 benchmark profile");
     }
+  }
+  const postgres = value.profiles.postgres;
+  if (
+    postgres.concurrency !== 1 ||
+    postgres.operationsPerSample !== 1 ||
+    postgres.samples + postgres.warmupSamples > 256
+  ) {
+    throw new RangeError("Invalid ordered PostgreSQL benchmark profile");
   }
 }
 
@@ -708,6 +786,11 @@ function parseArguments(values) {
   const result = new Map();
   for (let index = 0; index < values.length; index += 1) {
     const name = values[index];
+    if (result.has(name)) throw new TypeError(`Repeated argument: ${name}`);
+    if (name === "--smoke" || name === "--inject-failure") {
+      result.set(name, true);
+      continue;
+    }
     if (name !== "--candidate-commit" && name !== "--output") {
       throw new TypeError(`Unsupported argument: ${name}`);
     }

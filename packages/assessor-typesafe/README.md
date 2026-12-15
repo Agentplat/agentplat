@@ -1,17 +1,16 @@
 # @agentplat/assessor-typesafe
 
-Optional Jev assessor adapter for `@agentplat/inference-control`. This package
-is currently available in the AgentPlat source workspace and is not yet
-published to npm. It requires a TypeSafe API key only when its assessor is
-constructed and invoked; portable AgentPlat packages do not import it.
+Optional Jev assessor adapter for `@agentplat/inference-control`. It requires a
+TypeSafe API key when the application constructs and invokes the assessor.
 
-The adapter is included in the **unpublished 1.1.0 preparation cohort**.
-After registry publication is verified, install it only
-when the application chooses Jev:
+## Installation
 
 ```sh
-pnpm add @agentplat/assessor-typesafe@1.1.0 @agentplat/inference-control@1.1.0
+npm install --save-exact @agentplat/assessor-typesafe@latest @agentplat/inference-control@latest
 ```
+
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 The application provides the state projection, typed questions and mapping from
 answers to an existing assessor disposition. That mapping is application policy;

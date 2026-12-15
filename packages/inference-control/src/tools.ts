@@ -1171,7 +1171,12 @@ function freezeControlJsonObject(
 function freezeToolContext(
   value: ToolInvocationContext,
 ): ToolInvocationContext {
-  return deepFreeze(JSON.parse(JSON.stringify(value)) as ToolInvocationContext);
+  const { signal, deadlineAtMs, ...data } = value;
+  const snapshot = deepFreeze(
+    JSON.parse(JSON.stringify(data)) as ToolInvocationContext,
+  );
+  if (signal === undefined && deadlineAtMs === undefined) return snapshot;
+  return Object.freeze({ ...snapshot, signal, deadlineAtMs });
 }
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -1503,20 +1508,40 @@ export class ActionGateway {
         authorityGeneration: reservation.authorityGeneration,
         fencingToken: reservation.fencingToken,
       });
+      if (
+        context.signal?.aborted ||
+        (context.deadlineAtMs !== undefined &&
+          (!Number.isSafeInteger(context.deadlineAtMs) ||
+            Date.now() >= context.deadlineAtMs))
+      ) {
+        await settleGrantForGateway(
+          this.ledger,
+          reserved.grantId,
+          reservation.reservationId,
+          reservation.dispatchAttemptId,
+          "failed",
+        );
+        throw new Error("tool_invocation_cancelled");
+      }
       const result = await this.dispatcher.dispatch({
         binding: this.binding,
         input: value,
         context,
         permit,
       });
+      const indeterminate =
+        result.effectStatus === "indeterminate" ||
+        (!result.ok &&
+          (context.signal?.aborted ||
+            (context.deadlineAtMs !== undefined && Date.now() >= context.deadlineAtMs)));
       await settleGrantForGateway(
         this.ledger,
         reserved.grantId,
         reservation.reservationId,
         reservation.dispatchAttemptId,
-        result.ok ? "dispatched" : "failed",
+        indeterminate ? "indeterminate" : result.ok ? "dispatched" : "failed",
       );
-      return result;
+      return indeterminate ? { ...result, effectStatus: "indeterminate" } : result;
     } catch (error) {
       const current = await this.ledger.loadGrant(reserved.grantId);
       if (current?.status === "reserved")

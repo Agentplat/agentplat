@@ -8,6 +8,7 @@ This index is not a capability certification or a claim of production readiness.
 
 | Study | Evidence class | Recorded outcome | Artifacts |
 | --- | --- | --- | --- |
+| [Planner history storage](planner-history/README.md) | Local PostgreSQL diagnostic | Compared full snapshots with periodic checkpoints and deltas over 1,001 equivalent revisions | Runner and measurements in the repository |
 | [Agent Room context economics](context-economics/README.md) | Synthetic selection experiment | Nine fixtures × three policies; explicit references preserve required context with smaller envelopes in distractor-heavy fixtures | Runner, tests and 27 result rows in the repository |
 | [Agent Mesh adapter benchmarks](mesh-adapters/README.md) | Local performance diagnostic | Historical Beta 1 report records ten workloads and zero correctness violations | Runner, workload configuration and historical JSON report |
 | [Agent Morphogenesis local validation](morphogenesis-local/README.md) | Local integration and recovery diagnostics | September 9 report records deterministic runs, persistent service probes and a subsequent supervisor restart/resume | Report in repository; raw September logs are external local files |
@@ -18,6 +19,9 @@ rerun or freshly attest their results. See each entry before comparing numbers.
 
 ## Related evidence and planned studies
 
+- [Agent Room quality regression replay](room-quality-regression/README.md)
+  covers authority, evidence, context, provider eligibility and tool outcomes
+  with local synthetic cases and per-scenario comparison.
 - [Agent Room proposal review with Jev](jev-artifact-review/README.md):
   runner supports deterministic rules, Jev and a structured-output LLM;
   held-out, human-adjudicated data and explicit spend caps remain prerequisites.

@@ -24,6 +24,13 @@ export class PostgresAgentRoomOperationalEventStore implements AgentRoomOperatio
     );
     this.table = `${schema}.agent_room_operational_events`;
   }
+  /** Identifies readers that can share the supplied pool's scope discovery. */
+  usesOperationalStream(pool: Pool, qualifiedSchema: string): boolean {
+    return (
+      this.pool === pool &&
+      this.table === `${qualifiedSchema}.agent_room_operational_events`
+    );
+  }
   async listAfter(input: {
     tenantId: string;
     roomId: string;

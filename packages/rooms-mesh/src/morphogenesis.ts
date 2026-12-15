@@ -28,8 +28,6 @@ import {
   type MorphogenesisAgentGenesisDraftV6,
   type MorphogenesisAgentGenesisPolicyV6,
   type MorphogenesisAgentGenesisRecommendationV6,
-  type MorphogenesisOrganizationalOwnerHandoffV7,
-  type MorphogenesisConstitutionalAuthorizationV8,
   type MorphologySnapshotV1,
   type TargetMorphologyV1,
 } from "@agentplat/collective-runtime/morphogenesis";
@@ -41,6 +39,26 @@ import type {
   Room,
   RoomService,
 } from "@agentplat/rooms";
+
+import {
+  assertAdvancedRoomScope,
+  fail,
+  freeze,
+  strategyRoomArtifact,
+} from "./morphogenesis-projection-helpers.js";
+
+export {
+  MorphogenesisOrganizationalMeshPublisherV7,
+  projectMorphogenesisOrganizationalHandoffToMeshV7,
+  projectMorphogenesisOrganizationalHandoffToRoomArtifactV7,
+  type MorphogenesisOrganizationalMeshProjectionV7,
+} from "./morphogenesis-organizational-projections.js";
+export {
+  MorphogenesisConstitutionalMeshPublisherV8,
+  projectMorphogenesisConstitutionalAuthorizationToMeshV8,
+  projectMorphogenesisConstitutionalAuthorizationToRoomArtifactV8,
+  type MorphogenesisConstitutionalMeshProjectionV8,
+} from "./morphogenesis-constitutional-projections.js";
 
 export interface MorphogenesisRoomArtifactProjectionV1 {
   readonly schemaVersion: 1;
@@ -234,10 +252,6 @@ export class MorphogenesisAgentGenesisMeshPublisherV6 {
     return freeze(receipt);
   }
 }
-export interface MorphogenesisOrganizationalMeshProjectionV7{readonly schemaVersion:7;readonly kind:"morphogenesis.organizational-owner-handoff";readonly tenantId:string;readonly meshId:string;readonly missionId:string;readonly objectiveId:string;readonly morphologyId:string;readonly handoffDigest:`sha256:${string}`;readonly planDigest:`sha256:${string}`;readonly stepDigest:`sha256:${string}`;readonly owner:string;readonly sourceEpoch:number;readonly successorEpoch:number;readonly membershipGranted:false;readonly workGranted:false;readonly actionAuthorityGranted:false;readonly expiresAtLogicalMs:number;readonly unsigned:true;readonly projectionDigest:`sha256:${string}`}
-export class MorphogenesisOrganizationalMeshPublisherV7{constructor(readonly transport:{send(p:MorphogenesisOrganizationalMeshProjectionV7):Promise<MorphogenesisAuthenticatedMeshReceiptV1>;verify(i:{readonly projection:MorphogenesisOrganizationalMeshProjectionV7;readonly receipt:MorphogenesisAuthenticatedMeshReceiptV1}):Promise<boolean>}){}async publish(p:MorphogenesisOrganizationalMeshProjectionV7){if(!p.unsigned||p.membershipGranted||p.workGranted||p.actionAuthorityGranted)fail("organizational Mesh projection grants authority");const r=await this.transport.send(p);if(r.projectionDigest!==p.projectionDigest||!await this.transport.verify({projection:p,receipt:r}))fail("organizational Mesh delivery invalid");return freeze(r)}}
-export interface MorphogenesisConstitutionalMeshProjectionV8{readonly schemaVersion:8;readonly kind:"morphogenesis.constitutional-authorization";readonly tenantId:string;readonly meshId:string;readonly missionId:string;readonly objectiveId:string;readonly morphologyId:string;readonly authorizationDigest:`sha256:${string}`;readonly amendmentDigest:`sha256:${string}`;readonly successorConstitutionDigest:`sha256:${string}`;readonly successorConstitutionalEpoch:number;readonly operationalAuthorityGranted:false;readonly expiresAtLogicalMs:number;readonly unsigned:true;readonly projectionDigest:`sha256:${string}`}
-export class MorphogenesisConstitutionalMeshPublisherV8{constructor(readonly transport:{send(p:MorphogenesisConstitutionalMeshProjectionV8):Promise<MorphogenesisAuthenticatedMeshReceiptV1>;verify(i:{readonly projection:MorphogenesisConstitutionalMeshProjectionV8;readonly receipt:MorphogenesisAuthenticatedMeshReceiptV1}):Promise<boolean>}){}async publish(p:MorphogenesisConstitutionalMeshProjectionV8){if(!p.unsigned||p.operationalAuthorityGranted)fail("constitutional Mesh projection grants authority");const r=await this.transport.send(p);if(r.projectionDigest!==p.projectionDigest||!await this.transport.verify({projection:p,receipt:r}))fail("constitutional Mesh delivery invalid");return freeze(r)}}
 
 export interface MorphogenesisStrategyMeshTransportV3 {
   send(projection: MorphogenesisStrategyMeshProjectionV3): Promise<MorphogenesisAuthenticatedMeshReceiptV1>;
@@ -1076,57 +1090,6 @@ async function genesisMeshProjection(scope: MorphogenesisScopeV1, input: {
   return freeze({ ...body,
     projectionDigest: await computeMeshDurableValueDigest(body as never) as `sha256:${string}` });
 }
-export function projectMorphogenesisOrganizationalHandoffToRoomArtifactV7(input:{readonly room:Room;readonly scope:MorphogenesisScopeV1;readonly handoff:MorphogenesisOrganizationalOwnerHandoffV7;readonly createdBy?:string}){assertAdvancedRoomScope(input.room,input.scope);return strategyRoomArtifact(input.room,`morphogenesis-organizational-handoff:${input.handoff.handoffId}`,"agent-morphogenesis-organizational-handoff","Morphogenesis organizational owner handoff",input.handoff.handoffDigest,input.handoff as unknown as CreateArtifactInput["content"],input.createdBy)}
-export async function projectMorphogenesisOrganizationalHandoffToMeshV7(input:{readonly scope:MorphogenesisScopeV1;readonly handoff:MorphogenesisOrganizationalOwnerHandoffV7}){if(!input.scope.meshId)fail("organizational Mesh scope unavailable");const h=input.handoff;const b=freeze({schemaVersion:7 as const,kind:"morphogenesis.organizational-owner-handoff" as const,tenantId:input.scope.tenantId,meshId:input.scope.meshId,missionId:input.scope.missionId,objectiveId:input.scope.objectiveId,morphologyId:input.scope.morphologyId,handoffDigest:h.handoffDigest,planDigest:h.planDigest,stepDigest:h.stepDigest,owner:h.owner,sourceEpoch:h.sourceEpoch,successorEpoch:h.successorEpoch,membershipGranted:false as const,workGranted:false as const,actionAuthorityGranted:false as const,expiresAtLogicalMs:h.expiresAtLogicalMs,unsigned:true as const});return freeze({...b,projectionDigest:await computeMeshDurableValueDigest(b as never) as `sha256:${string}`})}
-export function projectMorphogenesisConstitutionalAuthorizationToRoomArtifactV8(input:{readonly room:Room;readonly scope:MorphogenesisScopeV1;readonly authorization:MorphogenesisConstitutionalAuthorizationV8;readonly createdBy?:string}){assertAdvancedRoomScope(input.room,input.scope);const a=input.authorization;return strategyRoomArtifact(input.room,`morphogenesis-constitutional-authorization:${a.authorizationId}`,"agent-morphogenesis-constitutional-authorization","Morphogenesis constitutional authorization",a.authorizationDigest,a as unknown as CreateArtifactInput["content"],input.createdBy)}
-export async function projectMorphogenesisConstitutionalAuthorizationToMeshV8(input:{readonly scope:MorphogenesisScopeV1;readonly authorization:MorphogenesisConstitutionalAuthorizationV8}){if(!input.scope.meshId)fail("constitutional Mesh scope unavailable");const a=input.authorization,b=freeze({schemaVersion:8 as const,kind:"morphogenesis.constitutional-authorization" as const,tenantId:input.scope.tenantId,meshId:input.scope.meshId,missionId:input.scope.missionId,objectiveId:input.scope.objectiveId,morphologyId:input.scope.morphologyId,authorizationDigest:a.authorizationDigest,amendmentDigest:a.amendmentDigest,successorConstitutionDigest:a.successorConstitutionDigest,successorConstitutionalEpoch:a.successorConstitutionalEpoch,operationalAuthorityGranted:false as const,expiresAtLogicalMs:a.expiresAtLogicalMs,unsigned:true as const});return freeze({...b,projectionDigest:await computeMeshDurableValueDigest(b as never) as `sha256:${string}`})}
-
-function strategyRoomArtifact(
-  room: Room,
-  id: string,
-  type: string,
-  title: string,
-  subjectDigest: `sha256:${string}`,
-  content: CreateArtifactInput["content"],
-  createdBy?: string,
-): MorphogenesisRoomArtifactProjectionV1 {
-  return freeze({
-    schemaVersion: 1,
-    kind: "room.artifact",
-    tenantId: room.tenantId,
-    roomId: room.id,
-    idempotencyKey: id,
-    input: {
-      id,
-      type,
-      title,
-      content,
-      contentType: "application/json",
-      authors: createdBy ? [createdBy] : [],
-      provenance: { sourceMessageIds: [], sourceArtifactIds: [], sourceMemoryIds: [] },
-      assumptions: [],
-      risks: ["authority-remains-external"],
-      ...(createdBy ? { createdBy } : {}),
-      metadata: {
-        morphogenesisStrategySchemaVersion:
-          type.startsWith("agent-morphogenesis-constitutional-") ? 8
-            : type.startsWith("agent-morphogenesis-organizational-") ? 7
-            : type.startsWith("agent-morphogenesis-agent-genesis-") ? 6
-            : type.startsWith("agent-morphogenesis-synthesis-") ? 5 : 3,
-        subjectDigest,
-        advisoryOnly: true,
-      },
-    },
-  });
-}
-
-function assertAdvancedRoomScope(room: Room, scope: MorphogenesisScopeV1) {
-  if (
-    room.status !== "active" ||
-    room.tenantId !== scope.tenantId ||
-    room.id !== scope.roomId
-  ) fail("advanced Morphogenesis projection requires an active matching Room");
-}
 
 function assertRoomScope(room: Room, snapshot: MorphologySnapshotV1): void {
   if (
@@ -1135,17 +1098,4 @@ function assertRoomScope(room: Room, snapshot: MorphologySnapshotV1): void {
     snapshot.scope.roomId !== room.id
   )
     fail("Morphogenesis projection requires an active matching Room");
-}
-
-function freeze<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const key of Object.getOwnPropertyNames(value))
-      freeze((value as Record<string, unknown>)[key]);
-  }
-  return value;
-}
-
-function fail(message: string): never {
-  throw new TypeError(message);
 }

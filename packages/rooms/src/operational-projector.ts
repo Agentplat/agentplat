@@ -1,6 +1,9 @@
 import { AgentPlatError } from "@agentplat/core";
 import type { AgentRoomCoordinationStore } from "./coordination-runtime.js";
-import type { AgentRoomOperationalEventReader } from "./operational-events.js";
+import type {
+  AgentRoomOperationalEventReader,
+  AgentRoomOperationalScope,
+} from "./operational-events.js";
 import type { AgentRoomHandoffCoordinator } from "./room-handoff.js";
 import type { AgentRoomPlannerBridge } from "./planner-bridge.js";
 
@@ -12,6 +15,65 @@ export interface AgentRoomProjectionCheckpointStore {
     expectedSequence: number;
     nextSequence: number;
   }): Promise<boolean>;
+  /**
+   * Durably rotates pending scopes for the named projection. Returns undefined
+   * if the store cannot discover scopes for this reader.
+   */
+  discoverPendingScopes?(input: {
+    reader: AgentRoomOperationalEventReader;
+    projectionName: string;
+    limit: number;
+  }): Promise<AgentRoomOperationalScope[] | undefined>;
+}
+
+/** Encodes scoped progress without trusting delimiter-based legacy keys. */
+export function agentRoomProjectionId(
+  projectionName: string,
+  scope: AgentRoomOperationalScope,
+): string {
+  return `room-projection-v2:${JSON.stringify([projectionName, scope.tenantId, scope.roomId])}`;
+}
+
+/**
+ * Projects one discovery page and reports failures after attempting each scope.
+ * The reader's legacy discovery method remains available to custom adapters.
+ */
+export async function projectAgentRoomScopePage<Result>(input: {
+  reader: AgentRoomOperationalEventReader;
+  checkpoints: AgentRoomProjectionCheckpointStore;
+  projectionName: string;
+  limit: number;
+  project(scope: AgentRoomOperationalScope): Promise<Result>;
+}): Promise<Result[]> {
+  const { reader, checkpoints, projectionName, limit, project } = input;
+  const scopes =
+    (await checkpoints.discoverPendingScopes?.({
+      reader,
+      projectionName,
+      limit,
+    })) ?? (await reader.listScopes?.(limit));
+  if (!scopes)
+    throw new AgentPlatError(
+      "ADAPTER_ERROR",
+      "Operational event reader does not support scope discovery",
+    );
+  const results: Result[] = [];
+  const failures: Error[] = [];
+  for (const scope of scopes) {
+    try {
+      results.push(await project(scope));
+    } catch (error) {
+      failures.push(
+        new Error(
+          `Room projection failed for ${agentRoomProjectionId(projectionName, scope)}`,
+          { cause: error },
+        ),
+      );
+    }
+  }
+  if (failures.length > 0)
+    throw new AggregateError(failures, "Room projection page failed");
+  return results;
 }
 
 /** Test-oriented in-memory projection checkpoint store. */
@@ -44,7 +106,8 @@ export class AgentRoomOperationalEventProjector {
     private readonly planner?: Pick<
       AgentRoomPlannerBridge,
       "reconcileFromEvent"
-    >,
+    > &
+      Partial<Pick<AgentRoomPlannerBridge, "reconcileFromOperationalEvent">>,
   ) {}
 
   async project(input: {
@@ -53,7 +116,10 @@ export class AgentRoomOperationalEventProjector {
     coordinationId?: string;
     limit?: number;
   }) {
-    const projectionId = `agent-room-coordination:${input.tenantId}:${input.roomId}`;
+    const projectionId = agentRoomProjectionId(
+      "agent-room-coordination",
+      input,
+    );
     let sequence = await this.checkpoints.load(projectionId);
     const events = await this.events.listAfter({
       tenantId: input.tenantId,
@@ -75,7 +141,9 @@ export class AgentRoomOperationalEventProjector {
           handoff.handoffId,
         );
       }
-      if (event.source === "events" && this.planner) {
+      if (this.planner?.reconcileFromOperationalEvent) {
+        await this.planner.reconcileFromOperationalEvent(event);
+      } else if (event.source === "events" && this.planner) {
         await this.planner.reconcileFromEvent({
           tenantId: input.tenantId,
           roomId: input.roomId,
@@ -100,17 +168,13 @@ export class AgentRoomOperationalEventProjector {
   }
 
   async projectAll(limit = 1_000) {
-    if (!this.events.listScopes) {
-      throw new AgentPlatError(
-        "ADAPTER_ERROR",
-        "Operational event reader does not support scope discovery",
-      );
-    }
-    const results = [];
-    for (const scope of await this.events.listScopes(limit)) {
-      results.push(await this.project(scope));
-    }
-    return results;
+    return projectAgentRoomScopePage({
+      reader: this.events,
+      checkpoints: this.checkpoints,
+      projectionName: "agent-room-coordination",
+      limit,
+      project: (scope) => this.project(scope),
+    });
   }
 
   private async enqueueHandoff(

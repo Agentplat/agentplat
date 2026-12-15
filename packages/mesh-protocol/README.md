@@ -2,18 +2,14 @@
 
 Closed, bounded and transport-neutral wire contracts for AgentPlat Mesh peers.
 
-## Installation (developer preview)
-
-Install the coordinated preview explicitly:
+## Installation
 
 ```sh
-npm install @agentplat/mesh-protocol@next
+npm install --save-exact @agentplat/mesh-protocol@latest
 ```
 
-Keep all `@agentplat/*` packages on the same release version. npm's default
-`latest` tag can point to an older preview. See the
-[release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md)
-for distribution status and version selection.
+Use the same exact release version for every AgentPlat package in your application.
+See the [release channels](https://github.com/Agentplat/agentplat/blob/main/docs/release-channels.md) for version selection.
 
 Beta 1 writes `wireVersion: 1` and reads both the frozen current version and
 the preceding `wireVersion: 0` compatibility profile. The general parser

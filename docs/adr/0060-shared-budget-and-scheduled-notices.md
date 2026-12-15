@@ -24,6 +24,12 @@ result projection. Reuse workflow result receipts for recovery. Expose the same
 Planner fence at workflow heartbeat/effect boundaries; other model callers use
 the account directly or a bounded helper without creating another result engine.
 
+Ephemeral sessions can opt into that same account through the Rooms adapter
+and the session attempt budget port. Each provider attempt, including a
+fallback, has a distinct operation identity and hold. The host supplies a
+maximum and effective rates. The shared service settles priced usage and
+retains uncertain holds for proof-based reconciliation.
+
 Add indexed timestamp intents and a shared delivery outbox alongside existing
 Planner inbox/communication ownership. Date intents only enqueue typed Planner
 events or prepared notices. Subject/schedule revisions cancel stale work; stable

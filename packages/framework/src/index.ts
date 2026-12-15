@@ -44,6 +44,11 @@ import type {
   AgentRunResult,
   AgentRuntime,
   AgentStreamEvent,
+  ChatAgentProviderOptions,
+} from '@agentplat/runtime';
+export {
+  mapChatMessages,
+  type ChatAgentProviderOptions,
 } from '@agentplat/runtime';
 
 export {
@@ -114,10 +119,14 @@ const quickRunPolicies: JsonObject = {
 export interface CreateAgentPlatOptions {
   /** Direct model adapter wrapped in a one-generation ChatAgentProvider. */
   adapter?: ModelAdapter;
+  /** Chat provider options for the primary model adapter. */
+  chatOptions?: ChatAgentProviderOptions;
   /** Full agent provider for custom loops, handoffs or orchestration. */
   provider?: AgentProvider;
   /** Reuse an existing runtime registry instead of creating one. */
   runtime?: AgentRuntime;
+  /** Reject registrations over providers already present in the runtime. */
+  strictProviderRegistration?: boolean;
   /** Registry key for the supplied adapter/provider. Defaults to `chat`. */
   platform?: string;
   /** Provider-neutral registrations for applications that use several backends. */
@@ -134,8 +143,12 @@ export interface CreateAgentPlatOptions {
 
 /** One explicit adapter or provider registration in a composed framework client. */
 export type AgentPlatPlatform =
-  | { adapter: ModelAdapter; provider?: never }
-  | { provider: AgentProvider; adapter?: never };
+  | {
+      adapter: ModelAdapter;
+      chatOptions?: ChatAgentProviderOptions;
+      provider?: never;
+    }
+  | { provider: AgentProvider; adapter?: never; chatOptions?: never };
 
 /** Input accepted by the ephemeral quick-run facade. */
 export interface QuickRunInput {
@@ -154,6 +167,8 @@ export interface QuickRunInput {
 /** Static quick-run input including its model adapter and local context. */
 export interface StaticQuickRunInput extends QuickRunInput {
   adapter: ModelAdapter;
+  /** Chat provider options for this call. */
+  chatOptions?: ChatAgentProviderOptions;
   tenantId?: AgentPlatID;
   credentials?: Record<string, string>;
   platform?: string;
@@ -191,6 +206,8 @@ export interface ConfigureAgentInput extends Omit<
   agentId?: AgentPlatID;
   tenantId?: AgentPlatID;
   config?: JsonObject;
+  /** Chat provider options shared by runs, streams and sessions. */
+  chatOptions?: ChatAgentProviderOptions;
   metadata?: Metadata;
 }
 
@@ -281,6 +298,7 @@ export class AgentPlatFramework {
 
   private readonly platform: string;
   private readonly configuredPlatforms = new Set<string>();
+  private readonly strictProviderRegistration: boolean;
   private readonly credentials?: Record<string, string>;
   private readonly idGenerator: () => AgentPlatID;
   private readonly clock: () => Date;
@@ -301,6 +319,8 @@ export class AgentPlatFramework {
       );
     }
     this.runtime = options.runtime ?? new DefaultAgentRuntime();
+    this.strictProviderRegistration =
+      options.strictProviderRegistration ?? false;
     this.credentials = options.credentials
       ? { ...options.credentials }
       : undefined;
@@ -308,25 +328,28 @@ export class AgentPlatFramework {
       options.idGenerator ?? (() => globalThis.crypto.randomUUID());
     this.clock = options.clock ?? (() => new Date());
 
-    if (options.platforms) {
-      for (const [platform, registration] of Object.entries(
-        options.platforms
-      )) {
-        this.registerPlatform(platform, registration);
-      }
+    const registrations = Object.entries(options.platforms ?? {});
+    if (options.adapter) {
+      registrations.push([
+        this.platform,
+        {
+          adapter: options.adapter,
+          chatOptions: options.chatOptions,
+        },
+      ]);
+    } else if (options.provider) {
+      registrations.push([this.platform, { provider: options.provider }]);
     }
-    const provider = options.adapter
-      ? new ChatAgentProvider(options.adapter)
-      : options.provider;
-    if (provider) {
-      if (this.configuredPlatforms.has(this.platform)) {
-        throw new AgentPlatError(
-          'CONFLICT',
-          `Platform "${this.platform}" is configured more than once`
-        );
-      }
-      this.runtime.registerProvider(this.platform, provider);
-      this.configuredPlatforms.add(this.platform);
+    const providers = new Map<string, AgentProvider>();
+    for (const [platform, registration] of registrations) {
+      const normalized = normalizedPlatform(platform);
+      const provider = platformProvider(normalized, registration);
+      this.assertPlatformRegistration(normalized, providers.has(normalized));
+      providers.set(normalized, provider);
+    }
+    for (const [platform, provider] of providers) {
+      this.runtime.registerProvider(platform, provider);
+      this.configuredPlatforms.add(platform);
     }
     if (options.rooms) {
       this.rooms = new RoomService({
@@ -339,29 +362,51 @@ export class AgentPlatFramework {
   /** Register one additional named platform after framework construction. */
   registerPlatform(platform: string, registration: AgentPlatPlatform): void {
     const normalized = normalizedPlatform(platform);
-    if (!registration || (registration.adapter && registration.provider)) {
+    const provider = platformProvider(normalized, registration);
+    this.assertPlatformRegistration(
+      normalized,
+      this.configuredPlatforms.has(normalized)
+    );
+    this.runtime.registerProvider(normalized, provider);
+    this.configuredPlatforms.add(normalized);
+  }
+
+  /** Replace a named provider already present in the framework runtime. */
+  replacePlatform(platform: string, registration: AgentPlatPlatform): void {
+    const normalized = normalizedPlatform(platform);
+    const provider = platformProvider(normalized, registration);
+    const existing =
+      this.runtime.hasProvider?.(normalized) ??
+      this.configuredPlatforms.has(normalized);
+    if (!existing) {
       throw new AgentPlatError(
-        'VALIDATION_ERROR',
-        `Configure exactly one adapter or provider for platform "${platform}"`
-      );
-    }
-    if (this.configuredPlatforms.has(normalized)) {
-      throw new AgentPlatError(
-        'CONFLICT',
-        `Platform "${normalized}" is configured more than once`
-      );
-    }
-    const provider = registration.adapter
-      ? new ChatAgentProvider(registration.adapter)
-      : registration.provider;
-    if (!provider) {
-      throw new AgentPlatError(
-        'VALIDATION_ERROR',
-        `A provider or adapter is required for platform "${platform}"`
+        'NOT_FOUND',
+        `No provider registered for platform "${normalized}"`
       );
     }
     this.runtime.registerProvider(normalized, provider);
     this.configuredPlatforms.add(normalized);
+  }
+
+  private assertPlatformRegistration(
+    platform: string,
+    configured: boolean
+  ): void {
+    const existing = this.strictProviderRegistration
+      ? this.runtime.hasProvider?.(platform)
+      : undefined;
+    if (configured || existing) {
+      throw new AgentPlatError(
+        'CONFLICT',
+        `Platform "${platform}" is configured more than once`
+      );
+    }
+    if (this.strictProviderRegistration && existing === undefined) {
+      throw new AgentPlatError(
+        'VALIDATION_ERROR',
+        'Strict provider registration requires a runtime with hasProvider'
+      );
+    }
   }
 
   /** Execute a single ephemeral agent run with safe, tool-free defaults. */
@@ -516,6 +561,7 @@ export const AgentPlat = {
       agentId,
       config,
       metadata,
+      chatOptions,
       ...adapterOptions
     } = input;
     return new ConfiguredAgent(
@@ -525,6 +571,7 @@ export const AgentPlat = {
           provider,
           defaultModel: model,
         }),
+        chatOptions,
         tenant: { tenantId },
       }),
       {
@@ -566,6 +613,7 @@ export const AgentPlat = {
   async quickRun(input: StaticQuickRunInput): Promise<AgentRunResult> {
     const {
       adapter,
+      chatOptions,
       tenantId = 'local',
       credentials,
       platform,
@@ -573,6 +621,7 @@ export const AgentPlat = {
     } = input;
     return createAgentplat({
       adapter,
+      chatOptions,
       tenant: { tenantId },
       credentials,
       platform,
@@ -581,6 +630,7 @@ export const AgentPlat = {
   stream(input: StaticQuickRunInput): AsyncIterable<AgentStreamEvent> {
     const {
       adapter,
+      chatOptions,
       tenantId = 'local',
       credentials,
       platform,
@@ -588,6 +638,7 @@ export const AgentPlat = {
     } = input;
     return createAgentplat({
       adapter,
+      chatOptions,
       tenant: { tenantId },
       credentials,
       platform,
@@ -601,6 +652,31 @@ function normalizedPlatform(value: string): string {
     throw new AgentPlatError('VALIDATION_ERROR', 'platform is required');
   }
   return platform;
+}
+
+function platformProvider(
+  platform: string,
+  registration: AgentPlatPlatform
+): AgentProvider {
+  if (!registration || (registration.adapter && registration.provider)) {
+    throw new AgentPlatError(
+      'VALIDATION_ERROR',
+      `Configure exactly one adapter or provider for platform "${platform}"`
+    );
+  }
+  if (registration.adapter) {
+    return new ChatAgentProvider(
+      registration.adapter,
+      registration.chatOptions
+    );
+  }
+  if (!registration.provider) {
+    throw new AgentPlatError(
+      'VALIDATION_ERROR',
+      `A provider or adapter is required for platform "${platform}"`
+    );
+  }
+  return registration.provider;
 }
 
 function required(value: unknown, field: string): void {

@@ -140,7 +140,7 @@ function authorityStale(
   };
 }
 
-function gateway(ledger, dispatch, limits) {
+function gateway(ledger, dispatch, limits, controls = {}) {
   return new ActionGateway(
     ledger,
     binding,
@@ -158,6 +158,7 @@ function gateway(ledger, dispatch, limits) {
           tenant: { tenantId: currentScope.tenantId },
           toolId: binding.toolId,
           runId: currentScope.runId,
+          ...controls,
         };
       },
     },
@@ -1443,4 +1444,35 @@ test('message denial and ambiguous send produce zero retry sends', async () => {
     /message_indeterminate/,
   );
   assert.equal(sends, 1);
+});
+
+
+test('cancellation after dispatch leaves the action available for reconciliation', async () => {
+  const ledger = new LocalGrantLedger('gateway:cancelled');
+  ledger.issue(grant());
+  const controller = new AbortController();
+  const deadlineAtMs = Date.now() + 60_000;
+  let effects = 0;
+  const action = gateway(ledger, async ({ context }) => {
+    assert.equal(context.signal, controller.signal);
+    assert.equal(context.deadlineAtMs, deadlineAtMs);
+    effects++;
+    controller.abort();
+    return { ok: false, errorMessage: 'receipt unavailable' };
+  }, undefined, { signal: controller.signal, deadlineAtMs });
+  const invocation = { schemaVersion: 1, grantId: grant().grantId, logicalTimeMs: 2 };
+  assert.equal((await action.invoke(invocation)).effectStatus, 'indeterminate');
+  assert.equal(ledger.get(invocation.grantId).status, 'indeterminate');
+  await assert.rejects(action.invoke(invocation));
+  assert.equal(effects, 1);
+
+  const expired = new LocalGrantLedger('gateway:expired');
+  expired.issue(grant());
+  const expiredAction = gateway(expired, async () => {
+    effects++;
+    return { ok: true };
+  }, undefined, { deadlineAtMs: Date.now() - 1 });
+  await assert.rejects(expiredAction.invoke(invocation), /tool_invocation_cancelled/);
+  assert.equal(expired.get(invocation.grantId).status, 'failed');
+  assert.equal(effects, 1);
 });

@@ -98,3 +98,105 @@ test('provider smoke rejects streams without a nonempty completed result', async
     assert.deepEqual(results, [{ provider: 'ollama', status: 'failed' }]);
   }
 });
+
+test('selected probes exercise Chat Completions tool, JSON and image request shapes independently', async () => {
+  const { chatModel } = await import('@agentplat/model-openai-compatible');
+  const plan = planProviderSmoke({ OLLAMA_MODEL: 'fixture-model' }, ['ollama']);
+  const seen = [];
+  const results = await runProviderSmoke(
+    plan,
+    (options) =>
+      chatModel({
+        ...options,
+        fetch: async (url, init) => {
+          assert.equal(url, 'http://localhost:11434/v1/chat/completions');
+          const body = JSON.parse(init.body);
+          assert.equal(body.model, 'fixture-model');
+          if (body.stream) {
+            seen.push('stream');
+            return new Response(
+              'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+            );
+          }
+          const completion = (message, finish_reason = 'stop') =>
+            Response.json({ choices: [{ message, finish_reason }] });
+          if (body.tools) {
+            seen.push('tools');
+            assert.equal(
+              body.tools[0].function.parameters.properties.color.type,
+              'string'
+            );
+            return completion(
+              {
+                tool_calls: [
+                  {
+                    id: 'call-fixture',
+                    function: {
+                      name: 'record_color',
+                      arguments: '{"color":"green"}',
+                    },
+                  },
+                ],
+              },
+              'tool_calls'
+            );
+          }
+          if (body.response_format) {
+            seen.push('json');
+            assert.deepEqual(body.response_format, { type: 'json_object' });
+            return completion({ content: '{"color":"green"}' });
+          }
+          const content = body.messages[0].content;
+          if (Array.isArray(content)) {
+            const color = seen.includes('red') ? 'blue' : 'red';
+            seen.push(color);
+            assert.match(content[1].image_url.url, /^data:image\/png;base64,/);
+            return completion({ content: color });
+          }
+          seen.push('text');
+          return completion({ content: 'OK' });
+        },
+      }),
+    ['tools', 'json', 'vision']
+  );
+  assert.deepEqual(seen, ['text', 'stream', 'tools', 'json', 'red', 'blue']);
+  assert.deepEqual(results, [
+    {
+      provider: 'ollama',
+      textAndStream: 'passed',
+      status: 'passed',
+      probes: { tools: 'passed', json: 'passed', vision: 'passed' },
+    },
+  ]);
+  await assert.rejects(
+    runProviderSmoke(plan, () => assert.fail(), ['constructor']),
+    /Choose capabilities/
+  );
+});
+
+test('an optional probe fails on invalid JSON independently of text and streaming', async () => {
+  const plan = planProviderSmoke({ OLLAMA_MODEL: 'fixture-model' }, ['ollama']);
+  const result = await runProviderSmoke(
+    plan,
+    () => ({
+      async generate(request) {
+        return {
+          content:
+            request.options?.responseFormat === 'json' ? 'invalid JSON' : 'OK',
+        };
+      },
+      async *stream() {
+        yield { type: 'completed', result: { content: 'OK' } };
+      },
+    }),
+    ['json']
+  );
+  assert.deepEqual(result, [
+    {
+      provider: 'ollama',
+      status: 'failed',
+      textAndStream: 'passed',
+      probes: { json: 'failed' },
+    },
+  ]);
+});

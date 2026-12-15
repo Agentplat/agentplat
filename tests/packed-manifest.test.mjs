@@ -70,3 +70,52 @@ test('packed internal ranges reject local protocols and incompatible versions', 
     );
   }
 });
+
+test('current framework tarballs must retain the source workspace range for Rooms', () => {
+  const source = {
+    name: '@agentplat/framework',
+    version: '1.11.0',
+    dependencies: { '@agentplat/rooms': 'workspace:^' },
+  };
+  const packed = (range) => ({
+    ...source,
+    dependencies: { '@agentplat/rooms': range },
+  });
+  assert.doesNotThrow(() =>
+    assertPackedInternalDependencyRanges(packed('^1.11.0'), source)
+  );
+  for (const range of ['^1.0.0', '*']) {
+    assert.throws(
+      () => assertPackedInternalDependencyRanges(packed(range), source),
+      /@agentplat\/rooms must match its packed source range \^1\.11\.0/u
+    );
+  }
+  assert.throws(
+    () =>
+      assertPackedInternalDependencyRanges(
+        { ...source, dependencies: {} },
+        source
+      ),
+    /@agentplat\/rooms must match its packed source range/u
+  );
+});
+
+test('source comparison preserves prerelease selectors and declared peer ranges', () => {
+  const source = {
+    name: '@agentplat/consumer',
+    version: '1.12.0-beta.1',
+    dependencies: { '@agentplat/core': 'workspace:*' },
+    optionalDependencies: { '@agentplat/optional': 'workspace:~' },
+    peerDependencies: { '@agentplat/peer': '>=1.11.0 <2.0.0' },
+  };
+  assert.doesNotThrow(() =>
+    assertPackedInternalDependencyRanges(
+      {
+        ...source,
+        dependencies: { '@agentplat/core': '1.12.0-beta.1' },
+        optionalDependencies: { '@agentplat/optional': '~1.12.0-beta.1' },
+      },
+      source
+    )
+  );
+});

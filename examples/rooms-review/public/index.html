@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Rooms · Review workspace</title>
+  <link href="/style.css" rel="stylesheet">
+  <script type="module" src="/client.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to review</a>
+  <header class="masthead">
+    <div class="layout header-inner">
+      <p class="brand">AgentPlat <span>Agent Rooms</span></p>
+      <nav aria-label="Demo cases">
+        <a href="/?case=proposal">Launch proposal</a>
+        <a href="/?case=purchase">Purchase exception</a>
+      </nav>
+    </div>
+  </header>
+  <main class="layout" id="main" tabindex="-1">
+    <header class="page-heading">
+      <div>
+        <h1 id="case-title">Review workspace</h1>
+        <p id="goal"></p>
+      </div>
+      <div class="connection">
+        <p role="status" id="connection">Connecting to the local Room…</p>
+        <button type="button" id="reconnect">Reconnect</button>
+      </div>
+    </header>
+    <details class="walkthrough">
+      <summary>Try the complete review</summary>
+      <ol>
+        <li>Change the requirement to the suggested value and explain why.</li>
+        <li>Compare the two revisions. Deny the separate local effect for the new draft.</li>
+        <li>Stop the server with Ctrl+C. Restart it against the same database and return to this page.</li>
+        <li>Check that the denial survived. Submit a different requirement, approve its draft and download the receipt.</li>
+        <li>To record a local effect, separately authorize it for the approved draft. Download the receipt again to see the new entry.</li>
+      </ol>
+    </details>
+    <p class="feedback" role="status" id="feedback"></p>
+    <div id="workspace" hidden>
+      <div class="work-grid">
+        <div class="column">
+          <section class="panel" aria-labelledby="draft-heading">
+            <header class="section-heading">
+              <h2 id="draft-heading">Draft comparison</h2>
+              <span id="revision" class="tag"></span>
+            </header>
+            <p id="policy" class="policy"></p>
+            <div id="comparison"></div>
+            <dl class="facts" id="provenance"></dl>
+          </section>
+          <section class="panel" aria-labelledby="requirement-heading">
+            <h2 id="requirement-heading">Change the requirement</h2>
+            <form id="requirement-form" data-command="revise">
+              <label for="requirement" id="requirement-label">Requirement</label>
+              <input name="requirement" id="requirement" type="number" required aria-describedby="range">
+              <p class="hint" id="range"></p>
+              <label for="change-reason">Reason for change</label>
+              <textarea name="reason" id="change-reason" required maxlength="500" rows="2"></textarea>
+              <button class="primary" type="submit">Request a new revision</button>
+            </form>
+          </section>
+          <section class="panel" aria-labelledby="handoff-heading">
+            <h2 id="handoff-heading">Research handoff</h2>
+            <dl class="facts" id="handoff"></dl>
+            <form data-command="share" id="share-form">
+              <label class="confirmation"><input type="checkbox" required> I reviewed the audience and the information to share.</label>
+              <button type="submit">Share research summary</button>
+            </form>
+          </section>
+        </div>
+        <div class="column">
+          <section class="panel" aria-labelledby="decisions-heading">
+            <h2 id="decisions-heading">Decisions</h2>
+            <div id="draft-decision"></div>
+            <form id="draft-form">
+              <label for="draft-reason">Reason for artifact decision</label>
+              <textarea name="reason" id="draft-reason" required maxlength="500" rows="2"></textarea>
+              <div class="actions">
+                <button class="primary" type="submit" name="command" value="approve">Approve this draft</button>
+                <button type="submit" name="command" value="request-changes">Request corrections</button>
+              </div>
+            </form>
+            <div id="effect-decision"></div>
+            <form id="effect-form">
+              <label for="effect-reason">Reason for effect decision</label>
+              <textarea name="reason" id="effect-reason" required maxlength="500" rows="2"></textarea>
+              <div class="actions">
+                <button type="submit" name="command" value="deny-effect">Deny local effect</button>
+                <button type="submit" name="command" value="authorize-effect">Authorize and record</button>
+              </div>
+            </form>
+            <details id="reassign-section">
+              <summary>Transfer review</summary>
+              <form id="reassign-form" data-command="reassign">
+                <label for="transfer-reason">Reason for transfer</label>
+                <textarea name="reason" id="transfer-reason" required maxlength="500" rows="2"></textarea>
+                <button type="submit">Reassign reviewer</button>
+              </form>
+            </details>
+            <p><a class="download" id="receipt" href="/api/cases/proposal/receipt" download>Download decision receipt (JSON)</a></p>
+          </section>
+          <section class="panel" aria-labelledby="timeline-heading">
+            <h2 id="timeline-heading">Room timeline</h2>
+            <ol id="timeline" class="timeline"></ol>
+          </section>
+        </div>
+      </div>
+      <section class="panel operations" aria-labelledby="operations-heading">
+        <h2 id="operations-heading">Exception inbox</h2>
+        <div id="incidents"></div>
+        <form id="operations-form">
+          <label for="operation">Exception to resolve</label>
+          <select id="operation" name="operation" required></select>
+          <label for="operation-reason">Resolution note</label>
+          <textarea name="reason" id="operation-reason" required maxlength="500" rows="2"></textarea>
+          <button type="submit">Resolve selected exception</button>
+        </form>
+        <details id="source-controls">
+          <summary>Simulate a source change</summary>
+          <form id="source-form">
+            <label for="source-reason">Replacement source finding or withdrawal reason</label>
+            <textarea name="reason" id="source-reason" required maxlength="500" rows="2"></textarea>
+            <div class="actions">
+              <button type="submit" name="command" value="update-source">Update source</button>
+              <button type="submit" name="command" value="withdraw-source">Withdraw source</button>
+            </div>
+          </form>
+        </details>
+      </section>
+    </div>
+    <noscript><p>Enable JavaScript to connect to the local Room.</p></noscript>
+  </main>
+</body>
+</html>

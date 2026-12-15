@@ -67,6 +67,9 @@ const memoryScopes = new Set([
 ]);
 const memoryRetentions = new Set(["transient", "session", "durable", "until"]);
 
+/** Select whether a completed runtime response must contain a final delivery. */
+export type RoomTaskOutputAcceptance = "legacy" | "strict";
+
 export interface RoomServiceOptions {
   repository: RoomRepository;
   runtime?: AgentRuntime;
@@ -79,6 +82,14 @@ export interface RoomServiceOptions {
   runTimeoutMs?: number;
   /** Opt-in fail-closed enforcement for tools and external writes. */
   requireProtectedActionCheckpoints?: boolean;
+  /**
+   * Delivery policy for the service profile or selected tasks. Strict acceptance
+   * requires non-empty artifact content, a final finish reason when supplied,
+   * and no pending tool calls. Defaults to legacy completion behavior.
+   */
+  taskOutputAcceptance?:
+    | RoomTaskOutputAcceptance
+    | ((task: Readonly<RoomTask>) => RoomTaskOutputAcceptance);
   /** Explicit governed profile. Every run must bind current admitted governance. */
   executionGovernance?: RoomExecutionGovernancePortV1;
   /** Reject construction when a deployment requires governance but omitted its port. */
@@ -192,11 +203,13 @@ export class RoomService {
   private readonly eventPublisher?: EventPublisher;
   private readonly policyEngine: BasicPolicyEngine;
   private readonly contextBuilder: BoundedContextBuilder;
+  private readonly usesDefaultContextBuilder: boolean;
   private readonly idGenerator: () => string;
   private readonly clock: () => Date;
   private readonly runTimeoutMs: number;
   private readonly runLeaseGraceMs: number;
   private readonly requireProtectedActionCheckpoints: boolean;
+  private readonly taskOutputAcceptance: RoomServiceOptions["taskOutputAcceptance"];
   private readonly executionGovernance?: RoomExecutionGovernancePortV1;
   private readonly automaticCoordination?: RoomServiceOptions["automaticCoordination"];
   private readonly onEventPublishError: (
@@ -215,10 +228,12 @@ export class RoomService {
     this.contextBuilder =
       options.contextBuilder ??
       new BoundedContextBuilder({ clock: this.clock });
+    this.usesDefaultContextBuilder = options.contextBuilder === undefined;
     this.runTimeoutMs = options.runTimeoutMs ?? 300_000;
     this.requireProtectedActionCheckpoints =
       (options.requireProtectedActionCheckpoints ?? false) ||
       !!options.executionGovernance;
+    this.taskOutputAcceptance = options.taskOutputAcceptance;
     this.executionGovernance = options.executionGovernance;
     if (options.requireGovernedExecution && !this.executionGovernance) {
       throw new AgentPlatError(
@@ -1034,9 +1049,17 @@ export class RoomService {
     const claim = await this.repository.transaction(
       tenantId,
       async (transaction) => {
-        const state = await transaction.getRoomState(tenantId, roomId);
-        if (!state) throw this.notFound("Room", roomId);
-        if (state.room.status !== "active") {
+        const readProjection = this.usesDefaultContextBuilder
+          ? transaction.getTaskClaimState?.bind(transaction)
+          : undefined;
+        const fullState = readProjection
+          ? undefined
+          : await transaction.getRoomState(tenantId, roomId);
+        const room = readProjection
+          ? await transaction.getRoom(tenantId, roomId)
+          : fullState?.room;
+        if (!room) throw this.notFound("Room", roomId);
+        if (room.status !== "active") {
           throw new AgentPlatError(
             "CONFLICT",
             "Tasks can only run in active rooms",
@@ -1049,6 +1072,10 @@ export class RoomService {
         if (!currentTask || currentTask.roomId !== roomId)
           throw this.notFound("Task", taskId);
         const startedAt = this.now();
+        const state = readProjection
+          ? await readProjection(currentTask, startedAt)
+          : fullState;
+        if (!state) throw this.notFound("Room", roomId);
         const claimEvents: DomainEvent[] = [];
         if (currentTask.status === "running") {
           const staleRun = state.runs.find(
@@ -1133,7 +1160,14 @@ export class RoomService {
           );
         }
         const context = this.contextBuilder.build(
-          state,
+          fullState ?? {
+            ...state,
+            room,
+            contextSnapshots: [],
+            toolCalls: [],
+            events: [],
+            childRooms: [],
+          },
           currentTask,
           participant,
         );
@@ -1190,38 +1224,42 @@ export class RoomService {
     await this.publish(claim.events);
     const { context, participant, task, policies } = claim.value;
 
-    // Publishing happens after the claim commits. It may be arbitrarily slow,
-    // so fence the claim again and start a fresh lease immediately before the
-    // provider is invoked. If another process recovered the original lease,
-    // this caller exits without producing duplicate runtime side effects.
-    const running = await this.repository.transaction(
-      tenantId,
-      async (transaction) => {
-        const state = await transaction.getRoomState(tenantId, roomId);
-        const currentTask = await transaction.getTask(tenantId, taskId);
-        const currentRun = state?.runs.find(
-          (candidate) => candidate.id === runId,
+    const lostExecutionLease = () =>
+      new AgentPlatError(
+        "CONFLICT",
+        "Run no longer owns the task execution lease",
+        { statusCode: 409 },
+      );
+    const renewExecutionLease = (requireUnexpired: boolean) =>
+      this.repository.transaction(tenantId, async (transaction) => {
+        const { currentTask, currentRun } = await this.readTaskRun(
+          transaction,
+          tenantId,
+          roomId,
+          taskId,
+          runId,
         );
+        const now = this.now();
         if (
           !currentTask ||
           currentTask.status !== "running" ||
-          currentRun?.status !== "running"
+          currentRun?.status !== "running" ||
+          (requireUnexpired &&
+            Date.parse(currentRun.leaseExpiresAt) <= Date.parse(now))
         ) {
-          throw new AgentPlatError(
-            "CONFLICT",
-            "Run no longer owns the task execution lease",
-            { statusCode: 409 },
-          );
+          throw lostExecutionLease();
         }
         const renewed: RoomRun = {
           ...currentRun,
-          leaseExpiresAt: this.leaseExpiresAt(this.now()),
+          leaseExpiresAt: this.leaseExpiresAt(now),
         };
         await transaction.updateRun(renewed);
         return renewed;
-      },
-    );
+      });
 
+    // The started event is published after commit. Fence the claim before
+    // entering host callbacks in case publication outlasted the original lease.
+    let running = await renewExecutionLease(false);
     const startedMs = this.clock().getTime();
     const abortController = new AbortController();
     try {
@@ -1281,13 +1319,33 @@ export class RoomService {
         }
         return decision;
       };
-      await hooks.onStarted?.({
-        run: running,
-        task,
-        participant,
-        contextSnapshotId: snapshotId,
-      });
+      const renewBeforeDispatch = Boolean(
+        hooks.onStarted || hooks.onCheckpoint || executionGate,
+      );
+      if (hooks.onStarted) {
+        await hooks.onStarted({
+          run: running,
+          task,
+          participant,
+          contextSnapshotId: snapshotId,
+        });
+      }
       await checkpoint("pre_step");
+      const runtimeInput = this.toJson({
+        ...context,
+        ...(executionGate?.purposeContext
+          ? { purposeContext: executionGate.purposeContext }
+          : {}),
+      });
+      const runtimePolicies = this.toJson({ policies });
+      if (renewBeforeDispatch) {
+        // Host callbacks can await another worker's recovery. Recheck the
+        // lease after they return and give the runtime its full timeout.
+        running = await renewExecutionLease(true);
+      }
+      if (Date.parse(running.leaseExpiresAt) <= this.clock().getTime()) {
+        throw lostExecutionLease();
+      }
       const runtimeResult = await this.withTimeout(
         this.runtime.run(
           {
@@ -1300,7 +1358,7 @@ export class RoomService {
             config: participant.runtime?.config,
           },
           {
-            input: [this.toJson({...context,...(executionGate?.purposeContext?{purposeContext:executionGate.purposeContext}:{})})],
+            input: [runtimeInput],
             mode: "invoke",
             metadata: {
               roomId,
@@ -1313,7 +1371,7 @@ export class RoomService {
             runId,
             agentId: participant.id,
             signal: abortController.signal,
-            policies: this.toJson({ policies }),
+            policies: runtimePolicies,
             metadata: {
               roomId,
               taskId,
@@ -1356,11 +1414,20 @@ export class RoomService {
         task,
         runtimeResult.output,
       );
+      const acceptance =
+        typeof this.taskOutputAcceptance === "function"
+          ? this.taskOutputAcceptance(task)
+          : this.taskOutputAcceptance;
+      if (acceptance === "strict") {
+        this.requireFinalTaskOutput(runtimeResult.result, artifactOutput.content);
+      }
       return this.mutate(tenantId, async (transaction) => {
-        const state = await transaction.getRoomState(tenantId, roomId);
-        const currentTask = await transaction.getTask(tenantId, taskId);
-        const currentRun = state?.runs.find(
-          (candidate) => candidate.id === runId,
+        const { currentTask, currentRun } = await this.readTaskRun(
+          transaction,
+          tenantId,
+          roomId,
+          taskId,
+          runId,
         );
         if (
           !currentTask ||
@@ -1444,10 +1511,12 @@ export class RoomService {
       const message =
         error instanceof Error ? error.message : "Agent runtime failed";
       await this.mutate(tenantId, async (transaction) => {
-        const state = await transaction.getRoomState(tenantId, roomId);
-        const currentTask = await transaction.getTask(tenantId, taskId);
-        const currentRun = state?.runs.find(
-          (candidate) => candidate.id === runId,
+        const { currentTask, currentRun } = await this.readTaskRun(
+          transaction,
+          tenantId,
+          roomId,
+          taskId,
+          runId,
         );
         if (
           !currentTask ||
@@ -1480,6 +1549,28 @@ export class RoomService {
       });
       throw error;
     }
+  }
+
+  private async readTaskRun(
+    transaction: RoomRepositoryTransaction,
+    tenantId: string,
+    roomId: string,
+    taskId: string,
+    runId: string,
+  ) {
+    let currentRun: RoomRun | undefined;
+    if (transaction.getRoomRun) {
+      // Keep the Room lock ahead of the task lock, as in the aggregate read.
+      const room = await transaction.getRoom(tenantId, roomId);
+      if (room) {
+        currentRun = await transaction.getRoomRun(tenantId, roomId, runId);
+      }
+    } else {
+      const state = await transaction.getRoomState(tenantId, roomId);
+      currentRun = state?.runs.find((candidate) => candidate.id === runId);
+    }
+    const currentTask = await transaction.getTask(tenantId, taskId);
+    return { currentTask, currentRun };
   }
 
   async createArtifact(
@@ -2156,6 +2247,10 @@ export class RoomService {
     roomId: string,
     input: RoomEventPageInput = {},
   ): Promise<RoomEventPage> {
+    if (this.repository.listEventPage) {
+      await this.requireRoom(this.repository, tenantId, roomId);
+      return this.repository.listEventPage(tenantId, roomId, input);
+    }
     return roomEventPage(
       roomId,
       await this.listEvents(tenantId, roomId),
@@ -2321,7 +2416,7 @@ export class RoomService {
   }
 
   private resolveAgentParticipant(
-    state: RoomState,
+    state: Pick<RoomState, "participants">,
     task: RoomTask,
   ): Participant {
     const participant = task.assignedParticipantId
@@ -2390,6 +2485,35 @@ export class RoomService {
       assumptions: strings(artifact.assumptions),
       risks: strings(artifact.risks),
     };
+  }
+
+  private requireFinalTaskOutput(
+    result: JsonObject | undefined,
+    content: JsonValue,
+  ): void {
+    const finishReason = result?.finishReason;
+    if (finishReason !== undefined && finishReason !== "stop") {
+      throw new AgentPlatError(
+        "ADAPTER_ERROR",
+        `Room task did not produce a final delivery (finishReason: ${
+          typeof finishReason === "string" ? finishReason : "invalid"
+        })`,
+      );
+    }
+    const calls = result?.toolCalls;
+    if (calls !== undefined && !(Array.isArray(calls) && calls.length === 0)) {
+      throw new AgentPlatError(
+        "ADAPTER_ERROR",
+        "Room task delivery contains pending or invalid tool calls",
+      );
+    }
+    if (
+      content === null ||
+      (typeof content === "string" && !content.trim()) ||
+      (typeof content === "object" && Object.keys(content).length === 0)
+    ) {
+      throw new AgentPlatError("ADAPTER_ERROR", "Room task delivery is empty");
+    }
   }
 
   private event(

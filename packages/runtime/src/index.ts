@@ -12,6 +12,7 @@ import type { RunStatus } from '@agentplat/workflows';
 
 export {
   ChatAgentProvider,
+  mapChatMessages,
   type ChatAgentProviderOptions,
 } from './chat-agent-provider.js';
 
@@ -39,6 +40,8 @@ export interface RuntimeExecutionContext {
   agentId: AgentPlatID;
   /** Cooperative cancellation signal for timeouts and lost execution leases. */
   signal?: AbortSignal;
+  /** Absolute execution deadline in Unix milliseconds. */
+  deadlineAtMs?: number;
   credentials?: Record<string, string>;
   policies?: JsonObject;
   tools?: ToolRegistry;
@@ -167,11 +170,41 @@ export class DefaultAgentRuntime implements AgentRuntime {
   private readonly providers = new Map<string, AgentProvider>();
 
   registerProvider(platform: string, provider: AgentProvider): void {
+    this.setProvider(platform, provider, 'upsert');
+  }
+
+  /** Register a new provider, rejecting an existing normalized platform key. */
+  registerProviderStrict(platform: string, provider: AgentProvider): void {
+    this.setProvider(platform, provider, 'insert');
+  }
+
+  /** Replace an existing provider, rejecting an unregistered platform key. */
+  replaceProvider(platform: string, provider: AgentProvider): void {
+    this.setProvider(platform, provider, 'replace');
+  }
+
+  private setProvider(
+    platform: string,
+    provider: AgentProvider,
+    mode: 'upsert' | 'insert' | 'replace'
+  ): void {
     const normalizedPlatform = platform.trim().toLowerCase();
     if (!normalizedPlatform) {
       throw new AgentPlatError(
         'VALIDATION_ERROR',
         'Provider platform is required'
+      );
+    }
+    if (mode === 'insert' && this.providers.has(normalizedPlatform)) {
+      throw new AgentPlatError(
+        'CONFLICT',
+        `Provider platform "${normalizedPlatform}" is already registered`
+      );
+    }
+    if (mode === 'replace' && !this.providers.has(normalizedPlatform)) {
+      throw new AgentPlatError(
+        'NOT_FOUND',
+        `No provider registered for platform "${normalizedPlatform}"`
       );
     }
     this.providers.set(normalizedPlatform, provider);
@@ -199,7 +232,8 @@ export class DefaultAgentRuntime implements AgentRuntime {
     input: AgentRunInput,
     context: RuntimeExecutionContext
   ): Promise<AgentRunResult> {
-    return this.providerFor(agent.platform).run(agent, input, context);
+    const provider = this.providerFor(agent.platform);
+    return provider.run(agent, input, withToolControls(context));
   }
 
   async *stream(
@@ -214,7 +248,7 @@ export class DefaultAgentRuntime implements AgentRuntime {
         `Provider "${agent.platform}" does not support streaming`
       );
     }
-    yield* provider.stream(agent, input, context);
+    yield* provider.stream(agent, input, withToolControls(context));
   }
 
   private providerFor(platform: string): AgentProvider {
@@ -227,6 +261,47 @@ export class DefaultAgentRuntime implements AgentRuntime {
     }
     return provider;
   }
+}
+
+function withToolControls(
+  context: RuntimeExecutionContext
+): RuntimeExecutionContext {
+  const { tools, signal, deadlineAtMs } = context;
+  if (!tools || (signal === undefined && deadlineAtMs === undefined)) {
+    return context;
+  }
+  return {
+    ...context,
+    tools: {
+      register: tools.register.bind(tools),
+      list: tools.list.bind(tools),
+      async get(id) {
+        const entry = await tools.get(id);
+        if (!entry) return undefined;
+        return {
+          definition: entry.definition,
+          handler: {
+            invoke(input, invocation) {
+              const invocationSignal = invocation.signal;
+              const deadline = Math.min(
+                deadlineAtMs ?? Infinity,
+                invocation.deadlineAtMs ?? Infinity,
+              );
+              const effectiveSignal =
+                signal && invocationSignal
+                  ? AbortSignal.any([signal, invocationSignal])
+                  : signal ?? invocationSignal;
+              return entry.handler.invoke(input, {
+                ...invocation,
+                ...(effectiveSignal ? { signal: effectiveSignal } : {}),
+                ...(deadline !== Infinity ? { deadlineAtMs: deadline } : {}),
+              });
+            },
+          },
+        };
+      },
+    },
+  };
 }
 
 export * from './cognitive-adapter.js';

@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { handleRequest } from './index.js';
 
 const root = process.env.AGENTPLAT_ROOT;
-const server = new McpServer({ name: 'agentplat-docs', version: '0.3.0-beta.3' });
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+const server = new McpServer({ name: 'agentplat-docs', version });
 
 const resources = [
   ['architecture', 'agentplat://docs/architecture'],

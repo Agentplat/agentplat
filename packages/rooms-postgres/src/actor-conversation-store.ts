@@ -3,35 +3,24 @@ import {
   qualifyPostgresName,
   runPostgresMigrations,
   getPostgresMigrationStatus,
-  type PostgresMigration,
 } from "@agentplat/postgres";
 import type { RoomConversation, RoomConversationStore } from "@agentplat/rooms";
 
-export const roomConversationMigrations: readonly PostgresMigration[] = [
-  {
-    version: 1,
-    name: "actor_private_room_conversations_v1",
-    up: `CREATE TABLE __AGENTPLAT_SCHEMA__.room_actor_conversations (
-    tenant_id text NOT NULL, room_id text NOT NULL, conversation_id text NOT NULL,
-    actor_id text NOT NULL CHECK (length(actor_id) > 0), revision integer NOT NULL CHECK (revision >= 0),
-    document jsonb NOT NULL,
-    PRIMARY KEY (tenant_id, room_id, conversation_id),
-    CHECK ((document->>'schemaVersion')::integer = 1),
-    CHECK (document->>'tenantId' = tenant_id), CHECK (document->>'roomId' = room_id),
-    CHECK (document->>'id' = conversation_id), CHECK (document->>'actorId' = actor_id),
-    CHECK ((document->>'revision')::integer = revision)
-  ); CREATE INDEX room_actor_conversations_audience ON __AGENTPLAT_SCHEMA__.room_actor_conversations (tenant_id, room_id, actor_id);`,
-    down: "DROP TABLE __AGENTPLAT_SCHEMA__.room_actor_conversations;",
-    destructiveDown: true,
-  },
-];
+import {
+  roomConversationMigrations,
+  roomMigrationLedgers,
+} from "./migration-inventory.js";
+
+export { roomConversationMigrations };
+const { applicationId } = roomMigrationLedgers["actor-conversations"];
+
 export function runRoomConversationMigrations(
   pool: Pool,
   options: { schema?: string; createSchema?: boolean } = {},
 ) {
   return runPostgresMigrations(pool, {
     ...options,
-    applicationId: "@agentplat/rooms-postgres/actor-conversations",
+    applicationId,
     migrations: roomConversationMigrations,
   });
 }
@@ -41,7 +30,7 @@ export function getRoomConversationMigrationStatus(
 ) {
   return getPostgresMigrationStatus(pool, {
     ...options,
-    applicationId: "@agentplat/rooms-postgres/actor-conversations",
+    applicationId,
     migrations: roomConversationMigrations,
   });
 }

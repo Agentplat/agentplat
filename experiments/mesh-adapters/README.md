@@ -18,7 +18,11 @@ not a comparison of agent task quality or a distributed scaling study.
 
 The root `pnpm benchmark:mesh-adapters` command builds the relevant packages and
 runs the benchmark. Consult the runner and operations guide for database setup
-and arguments before running it; a new run is distinct from the historical report.
+and arguments before running it. Use
+`pnpm run benchmark:mesh-adapters --smoke --output mesh-smoke.json` for a bounded
+local run with measured concurrency and a per-run report. The new report schema
+records individual and batch timings separately. Compare new reports produced
+with the same profile and schema.
 
 ## Recorded result and limits
 
