@@ -3,7 +3,7 @@
 AgentPlat uses [release-level OIDC](../../.github/workflows/release-direct.yml)
 for coordinated stable publication. The [stable distribution history](../releases/stable-history.json)
 records the actual method, source commit, package count, workflow run and known
-manifest digest for each 1.x release. The [1.11.0 distribution record](../releases/1.11.0-distribution.md)
+manifest digest for each 1.x release. The [1.12.0 distribution record](../releases/1.12.0-distribution.md)
 links the verified 71-package manifest and archive. The 1.4.0 record identifies
 its two interactive package bootstraps.
 
@@ -45,7 +45,7 @@ npm requires individual approval of staged bytes with 2FA.
    this verifier is not an independent implementation of Sigstore certificate /
    transparency-log verification.
 
-npm has no atomic transaction spanning 65 packages. A network failure can leave
+npm has no atomic transaction spanning the coordinated packages. A network failure can leave
 part of a cohort public. Rerun the SAME original workflow/commit/artifact; the
 publisher verifies existing versions rather than rebuilding, republishing or
 silently repairing tags. A mismatched existing version requires investigation.

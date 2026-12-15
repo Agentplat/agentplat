@@ -6,7 +6,11 @@ the source, publication method, workflow and available manifest digests.
 
 ## Unreleased
 
-Preparing the [1.12.0 coordinated release](docs/releases/1.12.0-upgrade.md).
+No unreleased entries recorded.
+
+## 1.12.0
+
+2026-12-15 UTC · [Upgrade notes](docs/releases/1.12.0-distribution.md)
 
 - Add `exportRoomV1` to project SDK Rooms onto the V1 schema while retaining SDK status and timestamps.
 

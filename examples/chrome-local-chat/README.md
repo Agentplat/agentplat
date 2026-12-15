@@ -38,7 +38,7 @@ module declared by `@agentplat/model-gemini/chrome` into the static site. To use
 the published adapter in your own bundled browser project, install the package:
 
 ```sh
-npm install --save-exact @agentplat/model-gemini@1.11.0
+npm install --save-exact @agentplat/model-gemini@1.12.0
 ```
 
 Import `ChromeGeminiNanoModelAdapter` from `@agentplat/model-gemini/chrome`.
