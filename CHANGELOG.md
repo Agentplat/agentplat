@@ -6,6 +6,11 @@ the source, publication method, workflow and available manifest digests.
 
 ## Unreleased
 
+- Exercise private conversation withdrawal across PostgreSQL backup, interrupted
+  recovery and a second restore with row policies and separate schemas.
+- Distinguish explicit task denial from draft replacement in the local Room
+  review example. Add an offline consistency check for the walkthrough receipt.
+
 - Document all supported pre-response error statuses in the Rooms HTTP profile,
   including upstream 502 errors and the optional event-stream handshake.
 - Check published versions in the npm review example and deployment discovery

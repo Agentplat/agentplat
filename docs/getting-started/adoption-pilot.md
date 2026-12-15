@@ -82,3 +82,49 @@ an actual session. Do not populate it with synthetic success data.
 Aggregate report: planned cohort, attempted sessions, unaided completions,
 assisted completions, incomplete sessions, durations, recurring blockers and
 follow-up results. Owner schedules sessions when participants are available.
+
+## Private first-attempt summary
+
+Start from a clean checkout at the revision selected for the pilot. Keep the
+cohort record outside the repository. With Node 22.13 or newer, generate the
+template once and save it under an unused path in a private directory.
+
+```sh
+node scripts/summarize-adoption-pilot.mjs --template > "$PILOT_FILE"
+node scripts/summarize-adoption-pilot.mjs "$PILOT_FILE"
+```
+
+The template fixes five slots and records the checkout commit and the version
+of Rooms used by the npm example. The organizer checks that each participant
+uses those versions. The summary tool reads only the recorded observations.
+It does not collect telemetry, verify identities or establish consent.
+
+- Keep `{"status":"pending"}` until a slot has a final outcome.
+- Record a withdrawal or unavailable slot with only `status` set to
+  `withdrawn` or `unavailable`. Keep notes and any consent records separate.
+- For an observed attempt, use exactly the fields shown below. This example
+  illustrates the format of an **incomplete synthetic attempt**.
+
+```json
+{
+  "status": "observed",
+  "consent": true,
+  "npmSeconds": null,
+  "milestones": [120, 540],
+  "helped": false
+}
+```
+
+Use whole elapsed seconds. Set `npmSeconds` to the time when the participant
+has both made and explained the first npm decision, or null if unobserved.
+For the separate persistent exercise, record cumulative completion times in
+order for API start, review, recovery and explanation. Stop the array at the
+last completed milestone. Mark corrective help on this exercise with
+`helped: true`.
+
+The tool reports no verdict while any slot is pending. It counts missing
+milestones as incomplete, then checks the time limit and finally assistance.
+Only unassisted four-milestone sessions within 2,700 seconds count toward
+the four-of-five target. The npm result has its own 600-second threshold.
+No raw notes, contact details or participant identifiers belong in the input.
+Keep retests separate from the first-attempt record.

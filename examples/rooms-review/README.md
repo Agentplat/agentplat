@@ -56,6 +56,23 @@ The tests cover persisted revision identity, stale and concurrent decisions,
 one local effect after authorization, the second scenario, the handoff,
 reassignment, source withdrawal, the operator's exceptions and the host workflow.
 
+## Check the first receipt
+
+After step 3, keep the first downloaded JSON file outside the source checkout.
+Run the following command from the repository root with the path to that file.
+
+```sh
+node examples/rooms-review/check-walkthrough.mjs "$RECEIPT"
+```
+
+The checker expects the unmodified launch scenario, the original reviewer,
+the six-, four- and five-week drafts and zero effects. It distinguishes a
+manual denial on revision 2 from a task that closed automatically when the
+draft changed. It prints a short summary without the reason, IDs or times.
+The first download is a local, unsigned record. The check covers consistency
+only. It cannot prove who operated the demo or whether a restart occurred.
+See the [pilot protocol](pilot.md) for the separate observation requirements.
+
 ## Review authority
 
 | Item | Owner | Binding |

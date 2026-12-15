@@ -99,6 +99,16 @@ taken after the withdrawal. Sign off on data loss and retention exceptions
 before restoring traffic. A deletion exercise for actual stores and providers
 is required before using this procedure as deployment evidence.
 
+### Bounded withdrawal rehearsal
+
+The [local restore example](../../examples/enterprise-operations/README.md#private-conversation-recovery)
+checks the optional actor conversation ledger after restoring a snapshot
+that predates a withdrawal. It uses a separate receipt database and compares
+two tenant layouts. A failed replay leaves application traffic disabled.
+The second restore verifies absence from the next logical backup. This
+exercise does not cover all application stores, backups under retention
+holds, external processors or physical erasure.
+
 ## Audit coverage and availability
 
 | Event family                       | Evidence owner and store                                   | Export policy                                                                                |

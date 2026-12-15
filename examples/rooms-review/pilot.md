@@ -29,6 +29,14 @@ the denial after reload. Close P0 once that run is recorded and its receipt
 shows the denial, the later artifact approval and zero executed effects.
 Record any help or blockers alongside the result.
 
+Run [the first receipt check](README.md#check-the-first-receipt) privately.
+The current example includes `explicitDenial: true` when a reviewer denied
+the task. Merely superseding a draft also rejects its pending task, so a
+rejected status alone is insufficient. The historical automated receipt above
+predates this marker and is retained unchanged. Treat such receipts as
+inconclusive for this check. Do not infer human participation from a successful
+check, publish private notes, or replace a failed first attempt with a retry.
+
 ## Tasks and stimuli
 
 | Task | Setup | Ask the reviewer to do | Score |

@@ -326,6 +326,7 @@ function openCase(snapshot, id, scenario, clock) {
           author: participants.writer.displayName, runId: generated.provenance.runId,
           artifactApproval: approvals.get(review.artifactApprovalId),
           effectApproval: approvals.get(review.effectApprovalId),
+          ...(review.deniedAt && { deniedAt: review.deniedAt }),
         };
       });
       const evidence = current.artifacts.find((artifact) => artifact.id === local.evidenceId);
@@ -403,6 +404,8 @@ export function createReviewApp(filename, { clock = () => new Date() } = {}) {
             .map((approval) => ({
               ...approval, artifactVersion: revision.version, contentDigest: digest(revision.content),
               source: revision.source,
+              ...(approval.targetType === "task" && revision.deniedAt &&
+                approval.decidedAt === revision.deniedAt && { explicitDenial: true }),
             })),
         ),
         effects: view.effects,

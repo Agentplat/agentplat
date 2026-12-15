@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { RoomService } from "@agentplat/rooms";
+import { verifyPrivateRecovery } from "./private-recovery.mjs";
 import {
   PostgresAgentRoomOperationalEventStore,
   PostgresRoomRepository,
@@ -38,9 +39,9 @@ function pg(command, ...args) {
   });
 }
 
-function open(database) {
+function openPool(database) {
   // This rehearsal must never connect using the application's DATABASE_URL.
-  const pool = createPostgresPool({
+  return createPostgresPool({
     connectionString: "",
     host: directory,
     port: Number(port),
@@ -49,6 +50,10 @@ function open(database) {
     ssl: false,
     max: 1,
   });
+}
+
+function open(database) {
+  const pool = openPool(database);
   const repository = new PostgresRoomRepository(pool, { schema });
   const service = new RoomService({ repository, runtime, clock: () => at });
   return { pool, repository, service };
@@ -241,9 +246,35 @@ try {
       `${metric}: ${observed[metric]} > ${target}`,
     );
   }
+  // Private data has a separate ledger and recovery gate. Keep it out of
+  // the timing objectives for the shared Room exercise above.
+  const privateRecovery = await verifyPrivateRecovery({
+    openPool,
+    create: (name) => pg("createdb", ...connectionArgs, name),
+    dump: (name) =>
+      pg(
+        "pg_dump",
+        ...connectionArgs,
+        "-Fc",
+        "-f",
+        join(directory, name + ".dump"),
+        name,
+      ),
+    restore: (from, to) =>
+      pg(
+        "pg_restore",
+        ...connectionArgs,
+        "--single-transaction",
+        "--exit-on-error",
+        "-d",
+        to,
+        join(directory, from + ".dump"),
+      ),
+  });
   console.log(
     JSON.stringify(
       {
+        privateRecovery,
         objectives,
         observed,
         domainEvents: expected.events.length,
