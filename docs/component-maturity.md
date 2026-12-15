@@ -1,10 +1,11 @@
 # Component maturity
 
-This is the editorial entry point for adoption status. Source availability,
-registry distribution, executable checks and operational evidence answer
-different questions. See [release channels](release-channels.md) for the current
-stable cohort and the [verified distribution record](https://doc.agentplat.com/releases/1.12.0)
-for its registry and consumer checks.
+<!-- BEGIN PUBLISHED COHORT -->
+[AgentPlat 1.12.0](https://doc.agentplat.com/releases/1.12.0) shipped **71 packages** under npm `latest` on 2026-12-15 UTC.
+The [publication workflow](https://github.com/Agentplat/agentplat/actions/runs/49459736331) verified registry bytes, signatures, provenance and clean installs.
+<!-- END PUBLISHED COHORT -->
+
+See [release channels](release-channels.md) for the source version and installation instructions.
 The [stability contract](stability.md) governs API compatibility independently of
 operational evidence.
 
@@ -32,10 +33,6 @@ export or every combination of adapters.
 
 ## Distribution
 
-The protected 1.12.0 workflow published 71/71 packages via OIDC and verified
-npm `latest` at publication.
-The [release record](https://doc.agentplat.com/releases/1.12.0) documents
-package byte, signature, tag, source provenance and clean consumer checks.
 These checks establish distribution and bounded integration for the exercised
 configurations.
 

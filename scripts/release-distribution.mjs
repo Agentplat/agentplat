@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +11,40 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (file) => readFile(path.join(root, file), "utf8");
 const history = async () => JSON.parse(await read("docs/releases/stable-history.json"));
 const stableVersion = /^1\.\d+\.\d+$/u;
+
+const maturityFile = "docs/component-maturity.md";
+const reviewDirectory = "examples/npm-room-review";
+
+// Source can be ahead of npm while a new cohort goes through CI.
+export function renderPublishedCohort(text, release) {
+  const start = "<!-- BEGIN PUBLISHED COHORT -->";
+  const end = "<!-- END PUBLISHED COHORT -->";
+  const before = text.indexOf(start);
+  const after = text.indexOf(end);
+  assert.ok(before >= 0 && after > before && text.lastIndexOf(start) === before &&
+    text.lastIndexOf(end) === after, "Expected one published cohort section");
+  const { version, packageCount, frameworkPublishedAt, run } = release;
+  return text.slice(0, before) + [
+    start,
+    `[AgentPlat ${version}](https://doc.agentplat.com/releases/${version}) shipped ` +
+      `**${packageCount} packages** under npm \`latest\` on ${frameworkPublishedAt.slice(0, 10)} UTC.`,
+    `The [publication workflow](${repository}/actions/runs/${run}) verified registry bytes, signatures, provenance and clean installs.`,
+    end,
+  ].join("\n") + text.slice(after + end.length);
+}
+
+export function verifyReviewCohort(version, manifest, lock) {
+  assert.deepEqual(lock.packages[""].dependencies, manifest.dependencies, "Review lockfile differs from the manifest");
+  for (const [name, pin] of Object.entries(manifest.dependencies)) {
+    if (!name.startsWith("@agentplat/")) continue;
+    assert.equal(pin, version, `Review dependency ${name} must pin ${version}`);
+    assert.ok(lock.packages["node_modules/" + name], `Missing ${name} in the review lockfile`);
+  }
+  for (const [location, pkg] of Object.entries(lock.packages)) {
+    if (location.includes("node_modules/@agentplat/"))
+      assert.equal(pkg.version, version, `Mixed review cohort at ${location}`);
+  }
+}
 
 export async function verifyLocalDistribution() {
   const { schemaVersion, releases } = await history();
@@ -108,6 +142,42 @@ export async function compareLatest(releases, get = publicJson) {
   };
 }
 
+async function publicText(url) {
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+  assert.ok(response.ok, `HTTP ${response.status} from ${url}`);
+  return response.text();
+}
+
+// Run after the portal and website roll out. Never couple pre-release CI to
+// network availability or require an unpublished source version in production.
+export async function checkDeployed(release, get = publicText) {
+  const { version, packageCount, sourceCommit } = release;
+  const web = "https://agentplat.com";
+  const docs = "https://doc.agentplat.com";
+  const link = docs + "/releases/" + version;
+  const [home, llms, context, docsContext, catalog, page] = await Promise.all(
+    [web + "/", web + "/llms.txt", web + "/ai/context.md",
+      docs + "/ai/context.md", docs + "/raw/public-api.json", link].map(url => get(url)),
+  );
+  const current = home.match(/<a\b[^>]*\bid="current-release"[^>]*>[^<]+<\/a>/gu) ?? [];
+  assert.equal(current.length, 1, "Expected one current release link");
+  assert.ok(current[0].includes(`href="${link}"`) &&
+    current[0].includes(`>${version} verified release</a>`), "Website release mismatch");
+  for (const [name, text] of [["llms.txt", llms], ["ai/context.md", context]]) {
+    const sections = text.split(/^## /mu).filter(section => section.startsWith("Current release\n"));
+    assert.equal(sections.length, 1, `Missing or duplicated release section in ${name}`);
+    assert.ok(sections[0].includes(`[AgentPlat ${version}](${link})`), `Stale ${name}`);
+  }
+  assert.ok(docsContext.includes(`AgentPlat ${version}, ${packageCount} packages.`), "Stale portal context");
+  assert.ok(page.includes(`AgentPlat ${version} verified distribution`), "Stale release page");
+  const api = JSON.parse(catalog);
+  assert.equal(api.version, version);
+  assert.equal(api.sourceCommit, sourceCommit);
+  assert.equal(api.packages.length, packageCount);
+  assert.equal(new Set(api.packages.map(pkg => pkg.name)).size, packageCount);
+  assert.ok(api.packages.every(pkg => pkg.version === version), "Mixed portal cohort");
+}
+
 export function citeSoftware({ version, frameworkPublishedAt, sourceCommit }) {
   return `AgentPlat contributors. (${frameworkPublishedAt.slice(0, 10)}). AgentPlat (${version}) [Software]. ${repository}/commit/${sourceCommit}`;
 }
@@ -146,9 +216,21 @@ ${citeSoftware(release)}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const releases = await verifyLocalDistribution();
   const [mode = "--check", version, ...extra] = process.argv.slice(2);
   assert.equal(extra.length, 0);
+  const releases = await verifyLocalDistribution();
+  const maturity = await read(maturityFile);
+  const rendered = renderPublishedCohort(maturity, releases[0]);
+  if (mode === "--write-maturity" && version === undefined) {
+    await writeFile(path.join(root, maturityFile), rendered);
+    process.exit(0);
+  }
+  assert.ok(rendered === maturity, "Run node scripts/release-distribution.mjs --write-maturity");
+  verifyReviewCohort(releases[0].version,
+    JSON.parse(await read(reviewDirectory + "/package.json")),
+    JSON.parse(await read(reviewDirectory + "/package-lock.json")));
+  assert.ok((await read(reviewDirectory + "/README.md")).includes(`published ${releases[0].version} packages`),
+    "Update the npm Room review installation guide");
   if (mode === "--draft") {
     const selected = version ? releases.filter((release) => release.version === version) : releases;
     assert.ok(selected.length, `No release entry for ${version}`);
@@ -157,12 +239,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const release = releases.find((entry) => entry.version === version);
     assert.ok(release, `No release entry for ${version}`);
     console.log(citeSoftware(release));
-  } else if (mode === "--remote" && !version) {
+  } else if ((mode === "--remote" || mode === "--deployed") && !version) {
     const result = await compareLatest(releases);
+    if (mode === "--deployed") {
+      await checkDeployed(releases[0]);
+      result.websiteAndPortal = "verified";
+    }
     console.log(JSON.stringify(result, null, 2));
     process.exitCode = result.aligned ? 0 : 1;
   } else {
-    assert.ok(mode === "--check" && !version, "Use --check, --remote, --draft [VERSION] or --citation VERSION");
+    assert.ok(mode === "--check" && !version, "Use --check, --write-maturity, --remote, --deployed, --draft [VERSION] or --citation VERSION");
     console.log(`Verified ${releases.length} stable distribution records`);
   }
 }

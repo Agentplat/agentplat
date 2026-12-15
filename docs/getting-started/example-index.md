@@ -33,7 +33,7 @@ a run in their documented environment.
 | [minimal-runtime.mjs](../../examples/minimal-runtime.mjs) | Built workspace | None | 2026-12-14 (local synthetic checks) | Unmeasured | CI | Process exit |
 | [multi-agent-session.mjs](../../examples/multi-agent-session.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [next-multi-agent-sse](../../examples/next-multi-agent-sse/README.md) | Node 22+, separate locked install | Optional provider | Unverified locally | Unmeasured | Adoption paths (build) | Stop the local server |
-| [npm-room-review](../../examples/npm-room-review/README.md) | Node 20.19.3+, npm registry | None | 2026-12-12 | 0.61 s cold npm ci | Adoption paths | Keep the copied project and rerun npm start |
+| [npm-room-review](../../examples/npm-room-review/README.md) | Node 20.19.3+, npm registry | None | 2026-12-15 | 0.53 s cold npm ci | Adoption paths | Keep the copied project and rerun npm start |
 | [persistent-agent-learning.mjs](../../examples/persistent-agent-learning.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [planner-operations.mjs](../../examples/planner-operations.mjs) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
 | [planning-artifacts-multiprocess](../../examples/planning-artifacts-multiprocess/README.md) | See example source | Unassessed | Unverified | Unmeasured | Unverified | Follow example instructions and retain persisted data |
