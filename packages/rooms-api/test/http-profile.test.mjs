@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { AgentPlatError } from "@agentplat/core";
 import {
   InMemoryRoomExecutionSessionStore,
   InMemoryRoomRepository,
@@ -166,7 +167,7 @@ test(
     for (const [path, options] of [
       [`${roomPath}/messages?limit=201`, {}],
       [`${executionPath}/events?after=-1`, {}],
-    [`${executionPath}/events?after=0x1`, {}],
+      [`${executionPath}/events?after=0x1`, {}],
       [
         `${executionPath}/interventions`,
         { method: "POST", body: '{"operationId":42}' },
@@ -267,3 +268,76 @@ assert client.listExecutionEvents("review", "session", after=events[-1]["sequenc
     assert.equal((await running).status, "completed");
   },
 );
+
+for (const profile of ["local", "enterprise"]) {
+  test(`${profile} documents every pre-response error, including SSE and upstream failures`, async () => {
+    const spec = createRoomsOpenApi({
+      profile,
+      conversations: true,
+      execution: true,
+      executionEventStream: true,
+    });
+    for (const methods of Object.values(spec.paths)) {
+      for (const operation of Object.values(methods)) {
+        const errors = Object.keys(operation.responses).filter(
+          (key) => Number(key) >= 400,
+        );
+        assert.deepEqual(errors, [
+          "400",
+          "401",
+          "403",
+          "404",
+          "409",
+          "422",
+          "500",
+          "502",
+        ]);
+        for (const code of errors)
+          assert.equal(
+            operation.responses[code].$ref,
+            "#/components/responses/Error",
+          );
+      }
+    }
+    for (const [error, status, code] of [
+      [
+        new AgentPlatError("ADAPTER_ERROR", "Unavailable", {
+          details: { internal: true },
+        }),
+        502,
+        "ADAPTER_ERROR",
+      ],
+      [
+        new AgentPlatError("VALIDATION_ERROR", "Rejected", { statusCode: 422 }),
+        422,
+        "VALIDATION_ERROR",
+      ],
+      [new Error("private failure"), 500, "INTERNAL_ERROR"],
+    ]) {
+      const app = createRoomsApp({
+        profile,
+        service: {},
+        conversations: {},
+        execution: {},
+        executionEventStream: () =>
+          assert.fail("Must authenticate before opening the stream"),
+        auth: async () => {
+          throw error;
+        },
+      });
+      for (const path of [
+        roomPath + "/messages",
+        executionPath + "/events/stream",
+      ]) {
+        const response = await app.request(path);
+        assert.equal(response.status, status);
+        assert.match(response.headers.get("content-type"), /application\/json/);
+        const body = await response.json();
+        assert.equal(body.error.code, code);
+        assert.equal(typeof body.error.message, "string");
+        assert.ok(!Object.hasOwn(body.error, "details"));
+        assert.doesNotMatch(body.error.message, /private failure/);
+      }
+    }
+  });
+}
