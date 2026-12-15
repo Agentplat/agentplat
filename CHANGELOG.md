@@ -6,6 +6,8 @@ the source, publication method, workflow and available manifest digests.
 
 ## Unreleased
 
+Preparing the [1.12.0 coordinated release](docs/releases/1.12.0-upgrade.md).
+
 - Add `exportRoomV1` to project SDK Rooms onto the V1 schema while retaining SDK status and timestamps.
 
 - Honor JSON mode in native Gemini GenerateContent and streaming requests. Report
