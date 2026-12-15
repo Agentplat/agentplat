@@ -8,6 +8,7 @@ This index is not a capability certification or a claim of production readiness.
 
 | Study | Evidence class | Recorded outcome | Artifacts |
 | --- | --- | --- | --- |
+| [Room task read cost](room-read-cost/README.md) | Local PostgreSQL diagnostic | Compared transaction reads, elapsed time and receipt equality under increasing history | [Runner](room-read-cost/measure.mjs) |
 | [Planner history storage](planner-history/README.md) | Local PostgreSQL diagnostic | Compared full snapshots with periodic checkpoints and deltas over 1,001 equivalent revisions | Runner and measurements in the repository |
 | [Agent Room context economics](context-economics/README.md) | Synthetic selection experiment | Nine fixtures × three policies; explicit references preserve required context with smaller envelopes in distractor-heavy fixtures | Runner, tests and 27 result rows in the repository |
 | [Agent Mesh adapter benchmarks](mesh-adapters/README.md) | Local performance diagnostic | Historical Beta 1 report records ten workloads and zero correctness violations | Runner, workload configuration and historical JSON report |
@@ -19,6 +20,7 @@ rerun or freshly attest their results. See each entry before comparing numbers.
 
 ## Related evidence and planned studies
 
+- [Cost per accepted task](accepted-task-cost/README.md) compares matched ledgers and calculates the break-even time for avoided rework.
 - [Agent Room quality regression replay](room-quality-regression/README.md)
   covers authority, evidence, context, provider eligibility and tool outcomes
   with local synthetic cases and per-scenario comparison.

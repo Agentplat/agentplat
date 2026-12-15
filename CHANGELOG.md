@@ -6,7 +6,10 @@ the source, publication method, workflow and available manifest digests.
 
 ## Unreleased
 
-No unreleased entries recorded.
+- Document all supported pre-response error statuses in the Rooms HTTP profile,
+  including upstream 502 errors and the optional event-stream handshake.
+- Check published versions in the npm review example and deployment discovery
+  documents. Add local model probes and Room read and coordination diagnostics.
 
 ## 1.12.0
 
