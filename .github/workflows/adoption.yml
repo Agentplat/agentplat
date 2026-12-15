@@ -50,6 +50,11 @@ jobs:
       - run: corepack pnpm run verify:adoption-unit
       - run: node examples/quick-run.mjs && node examples/collective-runtime.mjs
       - run: corepack pnpm run verify:adoption-integration
+      - name: Restore shared work and replay private withdrawals in a disposable cluster
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          postgres --version
+          node examples/enterprise-operations/rooms-restore.mjs
       - run: corepack pnpm run example:mesh-multiprocess
       - name: Record pinned test service images
         if: ${{ always() }}
