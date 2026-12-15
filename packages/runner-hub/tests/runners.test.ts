@@ -137,7 +137,6 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
   });
   it("expires leases, reassigns and rejects old ACKs; dead letters at max retries", async () => {
     const a = await connect("a");
-    const b = await connect("b");
     const task = await service.create("a", {
       action: "execute",
       payload: null,
@@ -146,7 +145,7 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
     await hub.tick();
     await wait(async () => a.tasks.length >= 1);
     const old = a.tasks[0];
-    // Keep the original runner occupied so reassignment selects the other runner.
+    const b = await connect("b");
     a.ws.terminate();
     await wait(async () => b.tasks.length === 1);
     expect(b.tasks[0].leaseId).not.toBe(old.leaseId);
@@ -173,12 +172,15 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
   });
   it("reassigns expired leases to another available runner and ignores late receipts", async () => {
     const a = await connect("a");
-    const b = await connect("b");
     const task = await service.create("a", {
       action: "execute",
       payload: null,
       timeoutSeconds: 1,
     });
+    // Registration can overlap a dispatch pass. Establish the first lease before
+    // making another runner eligible, then let the real reaper expire it.
+    await wait(async () => a.tasks.length === 1);
+    const b = await connect("b");
     await wait(async () => b.tasks.length === 1);
     expect(a.tasks).toHaveLength(1);
     expect(b.tasks[0].id).toBe(task.id);
@@ -249,14 +251,14 @@ suite("PostgreSQL + real WebSocket runner hub", () => {
       await wait(async () =>
         (await repo.list("a")).some((r) => r.runnerId === "slow"),
       );
-      healthy.connect();
-      await wait(async () => (await repo.list("a")).length === 2);
       const task = await service.create("a", {
         action: "execute",
         payload: { value: 1 },
         timeoutSeconds: 1,
       });
       await wait(async () => deliveries.length === 1);
+      healthy.connect();
+      await wait(async () => (await repo.list("a")).length === 2);
       await wait(
         async () => (await repo.get("a", task.id))?.status === "completed",
       );
