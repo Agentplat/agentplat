@@ -60,3 +60,45 @@ The two ledgers must match on case IDs and outcomes. Where acceptance changes,
 report the separate outcomes and costs instead of attributing the difference
 to saved time. A zero-acceptance cohort is ineligible. Keep private inputs
 outside the checkout and review aggregates before sharing.
+
+## Approval recovery comparison
+
+Run `node experiments/accepted-task-cost/recovery.mjs` with Node 24 and a
+built workspace. Both arms run the same deterministic purchase workflow,
+hold its output in a SQLite file and require an approval for the exact current
+draft. The only change is where the review application stores decisions,
+either in memory or in its own SQLite file. There is one warmup pair followed
+by 20 measured pairs per scenario, alternating the order. Each run gets a
+fresh directory. There are no model or external service calls.
+
+A normal case approves the initial cap of 800. A revision reduces the cap to
+500 and rejects the old approval ID. The interrupted case also exits the
+review process after approval and before the host resumes. If the host
+cannot verify a decision, it stays paused until a new synthetic approval.
+The driver checks the resulting cap, decision ID and idempotent replay.
+
+Local results from 2026-12-15 on macOS arm64, Node 24.20.0, based on 0e96f153
+with the measurement added. Times are medians in milliseconds and include
+database setup and close. Interrupted cases include child process startup.
+Storage counts both database files after close and excludes volatile memory.
+
+| Case | Memory ms | SQLite ms | Memory bytes | SQLite bytes | Repeat approvals, memory / SQLite |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal | 4.70 | 5.71 | 12288 | 77824 | 0 / 0 |
+| Revision | 9.16 | 10.35 | 12288 | 110592 | 0 / 0 |
+| Interrupted | 73.71 | 65.53 | 12288 | 110592 | 20 / 0 |
+
+All 120 measured cases ended with an authorized cap. First resume succeeded
+in 20 of 20 interrupted durable cases and zero of 20 volatile ones. The
+volatile arm therefore fails a mandatory restart-without-reapproval gate.
+Keep that distinction when using the paired ledger calculator.
+
+For a workflow where reapproval is allowed, multiply the measured interruption
+frequency by the cost of a repeat review and compare it to the added persistent
+storage and operating expense per case. At an illustrative USD 0.60 premium
+per case and USD 30/hour, a six-minute repeat review costs USD 3.00 and the
+break-even interruption frequency is 20%. This is a sensitivity example.
+The artificial mix of cases cannot estimate the frequency of real outages.
+A human pilot must measure review time and reconcile the actual expense.
+This test compares two storage configurations within AgentPlat. It provides
+no ranking against third-party frameworks.

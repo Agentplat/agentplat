@@ -8,6 +8,7 @@ This index is not a capability certification or a claim of production readiness.
 
 | Study | Evidence class | Recorded outcome | Artifacts |
 | --- | --- | --- | --- |
+| [Approval recovery](accepted-task-cost/README.md#approval-recovery-comparison) | Synthetic paired local measurement | Compared volatile and durable review state with the same host workflow across 60 pairs | [Runner](accepted-task-cost/recovery.mjs) |
 | [Room task read cost](room-read-cost/README.md) | Local PostgreSQL diagnostic | Compared transaction reads, elapsed time and receipt equality under increasing history | [Runner](room-read-cost/measure.mjs) |
 | [Planner history storage](planner-history/README.md) | Local PostgreSQL diagnostic | Compared full snapshots with periodic checkpoints and deltas over 1,001 equivalent revisions | Runner and measurements in the repository |
 | [Agent Room context economics](context-economics/README.md) | Synthetic selection experiment | Nine fixtures × three policies; explicit references preserve required context with smaller envelopes in distractor-heavy fixtures | Runner, tests and 27 result rows in the repository |
