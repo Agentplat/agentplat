@@ -115,6 +115,18 @@ const sessionPath = "/rooms/{roomId}/execution-sessions/{sessionId}";
 const messagePath = "/rooms/{roomId}/messages";
 
 const errorResponse = { $ref: "#/components/responses/Error" };
+// Errors can also occur before SSE headers are committed.
+export const errorResponses = {
+  400: errorResponse,
+  401: errorResponse,
+  403: errorResponse,
+  404: errorResponse,
+  409: errorResponse,
+  422: errorResponse,
+  500: errorResponse,
+  502: errorResponse,
+} as const;
+
 const operation = (
   operationId: string,
   parameters: object[],
@@ -125,13 +137,7 @@ const operation = (
   parameters,
   responses: {
     [status]: { description: "Success", content: envelope(data) },
-    400: errorResponse,
-    401: errorResponse,
-    403: errorResponse,
-    404: errorResponse,
-    409: errorResponse,
-    422: errorResponse,
-    500: errorResponse,
+    ...errorResponses,
   },
 });
 
@@ -245,10 +251,7 @@ export function createRoomsOpenApi(
                     "Server-sent events using the AgentPlat StreamEvent envelope.",
                   content: { "text/event-stream": { schema: text } },
                 },
-                400: errorResponse,
-                401: errorResponse,
-                403: errorResponse,
-                404: errorResponse,
+                ...errorResponses,
               },
             },
           },

@@ -2,7 +2,7 @@
 
 Copy the three files below into a new directory. Use Node.js 20.19.3 or later
 with npm, and access to the public npm registry. The example uses the
-published 1.11.0 packages with a locked dependency graph.
+published 1.12.0 packages with a locked dependency graph.
 
 - [package.json](package.json)
 - [package-lock.json](package-lock.json)

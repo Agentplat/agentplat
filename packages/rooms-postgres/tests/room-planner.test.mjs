@@ -322,6 +322,44 @@ test(
       }
       assert.deepEqual(await store.listPending({ limit: 3, now }), []);
 
+      // The same tenant has several busy Rooms. Snapshot progress after each
+      // pair of overlapping walks, without assuming a particular CAS winner.
+      const busy = await Promise.all(
+        Array.from({ length: 6 }, () => makeRoom("busy")),
+      );
+      const rounds = 5;
+      const conflicts = new Map(busy.map(({ roomId }) => [roomId, 0]));
+      store.compareAndSet = async (revision, state) => {
+        const saved = await compareAndSet(revision, state);
+        if (!saved && conflicts.has(state.roomId))
+          conflicts.set(state.roomId, conflicts.get(state.roomId) + 1);
+        return saved;
+      };
+      for (let round = 1; round <= rounds; round++) {
+        for (const scope of busy)
+          await workers[0].acceptEvent(scope, "round-" + round);
+        await Promise.all(workers.map(sweep));
+        for (const scope of busy) {
+          const state = await store.load(scope);
+          assert.equal(state.operations.length, round);
+          assert.equal(state.operations.at(-1).eventId, "round-" + round);
+        }
+      }
+      await Promise.all(workers.map(sweep));
+      for (const scope of busy) {
+        const state = await store.load(scope);
+        assert.equal(state.notifications.length, rounds);
+        assert.ok(state.notifications.every((n) => n.delivered));
+      }
+      assert.deepEqual(await store.listPending({ limit: 1, now }), []);
+      const failures = [...conflicts.values()];
+      const perOperation =
+        failures.reduce((a, b) => a + b, 0) / (busy.length * rounds);
+      t.diagnostic(
+        `${busy.length} Rooms x ${rounds} operations. Failed CAS per operation: ${perOperation}. Conflicts per Room: ${failures.join(", ")}`,
+      );
+      store.compareAndSet = compareAndSet;
+
       await workers[0].acceptEvent(first, "retry");
       await workers[0].runOnce(first);
       assert.deepEqual(await store.listPending({ limit: 3, now }), [first]);

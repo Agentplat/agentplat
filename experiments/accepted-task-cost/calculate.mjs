@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 
 const categories = ["compute", "storage", "review", "retries", "operations"];
 const outcomes = new Set(["accepted", "rejected", "abandoned", "failed"]);
@@ -77,7 +78,7 @@ function project({
   };
 }
 
-function reconcile({ cases, sharedMicros, accountedMicros }) {
+export function reconcile({ cases, sharedMicros, accountedMicros }) {
   assert.ok(Array.isArray(cases) && cases.length > 0);
   const observed = costs(sharedMicros);
   const accounted = costs(accountedMicros);
@@ -116,25 +117,30 @@ function reconcile({ cases, sharedMicros, accountedMicros }) {
   };
 }
 
-const file = process.argv[2];
-assert.ok(
-  file,
-  "Usage: node experiments/accepted-task-cost/calculate.mjs INPUT.json",
-);
-const input = JSON.parse(await readFile(file, "utf8"));
-assert.equal(input.schemaVersion, 1);
-assert.ok(["synthetic", "pilot-ledger"].includes(input.evidenceClass));
-const pilot = reconcile(input.ledger);
-console.log(
-  JSON.stringify(
-    {
-      schemaVersion: 1,
-      evidenceClass: input.evidenceClass,
-      projections: input.projections.map(project),
-      ledger: pilot,
-    },
-    null,
-    2,
-  ),
-);
-if (!pilot.reconciled) process.exitCode = 1;
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const file = process.argv[2];
+  assert.ok(
+    file,
+    "Usage: node experiments/accepted-task-cost/calculate.mjs INPUT.json",
+  );
+  const input = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(input.schemaVersion, 1);
+  assert.ok(["synthetic", "pilot-ledger"].includes(input.evidenceClass));
+  const pilot = reconcile(input.ledger);
+  console.log(
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        evidenceClass: input.evidenceClass,
+        projections: input.projections.map(project),
+        ledger: pilot,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!pilot.reconciled) process.exitCode = 1;
+}

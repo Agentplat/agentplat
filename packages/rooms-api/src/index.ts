@@ -29,6 +29,7 @@ import { streamToSSE } from "@agentplat/streaming";
 import type { StreamEvent } from "@agentplat/runtime";
 import {
   DEFAULT_TENANT_HEADER,
+  errorResponses,
   executionSequence,
   messageQuery,
   parseIntervention,
@@ -1254,11 +1255,13 @@ function errorResponse(
   return context.json(payload, normalized.status);
 }
 
+type ErrorStatus = keyof typeof errorResponses;
+
 function normalizeError(error: unknown): {
   code: string;
   message: string;
   details?: unknown;
-  status: 400 | 401 | 403 | 404 | 409 | 422 | 500 | 502;
+  status: ErrorStatus;
 } {
   if (isAgentPlatError(error)) {
     return {
@@ -1296,16 +1299,13 @@ function isAgentPlatError(error: unknown): error is AgentPlatError {
   );
 }
 
-function validStatus(
-  status: number | undefined,
-): 400 | 401 | 403 | 404 | 409 | 422 | 500 | 502 | undefined {
-  const supported = [400, 401, 403, 404, 409, 422, 500, 502] as const;
-  return supported.find((candidate) => candidate === status);
+function validStatus(status: number | undefined): ErrorStatus | undefined {
+  return typeof status === "number" && Object.hasOwn(errorResponses, status)
+    ? (status as ErrorStatus)
+    : undefined;
 }
 
-function statusForCode(
-  code: string,
-): 400 | 401 | 403 | 404 | 409 | 422 | 500 | 502 {
+function statusForCode(code: string): ErrorStatus {
   switch (code) {
     case "BAD_REQUEST":
     case "VALIDATION_ERROR":

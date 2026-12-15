@@ -9,9 +9,22 @@ that the digest has yet to be recovered and reviewed for this index.
 ```sh
 node scripts/release-distribution.mjs --check
 node scripts/release-distribution.mjs --remote
+node scripts/release-distribution.mjs --deployed
 node scripts/release-distribution.mjs --draft
 node scripts/release-distribution.mjs --citation 1.12.0
 ```
+
+When recording a published release, regenerate the component maturity header
+with `node scripts/release-distribution.mjs --write-maturity`. Update the three
+direct AgentPlat pins in `examples/npm-room-review/package.json`, its README
+and the npm lockfile. Run a clean install and exercise approval and rejection.
+The local check compares published pins, including transitive ones, with the
+newest verified record. The workspace may be preparing a later version.
+
+After both sites deploy, run `--deployed` to check the release link, AI
+discovery documents, portal release page and API catalog against the same
+record, along with the npm and GitHub checks. The command exits nonzero on a
+mismatch. It reads public endpoints and does not change any deployment.
 
 The local check requires Git history. The remote check reads npm and GitHub,
 requires a stable GitHub latest release and checks that its tag resolves to

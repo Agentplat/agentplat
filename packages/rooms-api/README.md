@@ -111,7 +111,9 @@ python3 packages/rooms-api/examples/generate-python-client.py rooms.openapi.json
 The OpenAPI 3.1 document covers message lookup and paging, execution session
 lookup, intervention submission, and resume-by-sequence event reads.
 `executionEventStream: true` adds the optional SSE route when execution is
-enabled. The generator supports the JSON routes. The loopback transport test
+enabled. The JSON routes and the SSE handshake document the same error envelope,
+including HTTP 502 for an upstream adapter error. After the stream starts, a
+transport failure cannot change the HTTP status. The generator supports the JSON routes. The loopback transport test
 exercises message paging, authenticated intervention and event replay.
 Room lifecycle, writes outside the intervention route, approvals, Room event
 pages and other optional route groups still need machine-readable contracts.

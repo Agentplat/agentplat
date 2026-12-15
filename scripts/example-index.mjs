@@ -24,8 +24,8 @@ const details = new Map([
     [
       "Node 20.19.3+, npm registry",
       "None",
-      "2026-12-12",
-      "0.61 s cold npm ci",
+      "2026-12-15",
+      "0.53 s cold npm ci",
       adoption,
       "Keep the copied project and rerun npm start",
     ],
