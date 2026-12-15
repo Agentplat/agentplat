@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { decisionModel } from "./public/view.mjs";
+import { checkWalkthrough } from "./check-walkthrough.mjs";
 import { createReviewApp } from "./review.mjs";
 import { openPurchaseWorkflow } from "./orchestrator.mjs";
 
@@ -45,6 +46,7 @@ test("the Room recovers exact decisions and only task authorization commits a lo
   view = await change(app, view, "approve", { approvalId });
   const receipt = await app.receipt("proposal");
   assert.equal(receipt.effects.length, 0);
+  assert.equal(checkWalkthrough(receipt).deniedRevision, 2);
   assert.equal(receipt.decisions.find((approval) => approval.id === denied).artifactVersion, 2);
   assert.match(receipt.decisions.find((approval) => approval.id === approvalId).contentDigest, /^sha256:[0-9a-f]{64}$/);
   const other = createReviewApp(files.room);
