@@ -1,0 +1,24 @@
+{
+  "name": "agentplat-framework-review-experiment",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "measure": "node measure.mjs"
+  },
+  "dependencies": {
+    "@agentplat/rooms": "1.12.0",
+    "@agentplat/rooms-postgres": "1.12.0",
+    "@langchain/core": "1.5.5",
+    "@langchain/langgraph": "1.8.1",
+    "@langchain/langgraph-checkpoint-postgres": "1.2.0",
+    "@mastra/core": "1.89.0",
+    "@mastra/pg": "1.40.1",
+    "pg": "8.23.0",
+    "zod": "4.6.7"
+  }
+}
