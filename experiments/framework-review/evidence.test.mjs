@@ -38,3 +38,24 @@ test("incomplete or inconsistent reports cannot become successful evidence", asy
     await assert.rejects(summarize([copy]));
   }
 });
+
+test("the Linux run stands alone and cannot silently change the macOS medians", async () => {
+  const linux = JSON.parse(
+    await readFile(
+      new URL("./results/linux-arm64.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.equal(linux.platform, "linux");
+  const result = await summarize([linux]);
+  assert.equal(result.length, 9);
+  assert.ok(result.every((row) => row.cases === 18 && row.receipts === 18));
+  assert.equal(
+    result.reduce((n, row) => n + row.restarts, 0),
+    108,
+  );
+  await assert.rejects(
+    summarize([...reports, linux]),
+    /environment separately/,
+  );
+});

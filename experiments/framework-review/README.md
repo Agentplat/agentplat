@@ -1,7 +1,6 @@
 # Recover a versioned purchase review across three frameworks
 
-**Status** — executed, synthetic, local, 2026-12-15. Two runs on one macOS
-arm64 machine with Node 24.20.0 and PostgreSQL 16.11. This study tests three
+**Status** — executed, synthetic, local, 2026-12-15. Two macOS runs and one Linux container run on the same arm64 machine with Node 24.20.0. This study tests three
 specific integrations. No models, paid APIs, real purchases or human decisions
 were involved. Independent adapter reviews and third-party replications are
 pending.
@@ -60,7 +59,7 @@ combination precedes these rounds. Each application process starts fresh even
 after warmup. A failure stops the run with a nonzero exit and an incomplete
 report of the cases already finished. Preserve failed reports separately.
 
-## Local observations
+## macOS observations · PostgreSQL 16.11
 
 All 324 measured trials (108 per engine) passed with one receipt per trial.
 The 216 interrupted trials each used a new worker on recovery. Both complete
@@ -94,6 +93,38 @@ replay. AgentPlat had the shortest work median for draft recovery. Startup
 and imports affect the process totals substantially. The engines persist
 different internal histories and perform different validation. None of
 these results establishes a general ranking or a production cost advantage.
+
+## Linux container observations · PostgreSQL 16.16
+
+A [third run](results/linux-arm64.json) of the same code in a Linux arm64
+container passed another 162 cases, including 108 restarts. The build used
+the same lockfile. The worker ran without a network interface beyond loopback
+and wrote its database to temporary memory-backed storage. Build dependencies
+must be available before running offline.
+
+```sh
+docker build --platform linux/arm64 -t agentplat-review-local .
+docker run --platform linux/arm64 --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --rm --cap-drop ALL --security-opt no-new-privileges agentplat-review-local measure.mjs > /tmp/review-linux.json
+node summarize.mjs /tmp/review-linux.json
+```
+
+| Scenario | Implementation | Work ms | Process total ms | Node CPU ms | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Revision | AgentPlat | 33.89 | 81.43 | 27.13 | 68.6 |
+| Revision | LangGraph | 26.06 | 211.43 | 30.11 | 176.3 |
+| Revision | Mastra | 32.43 | 332.73 | 50.98 | 204.8 |
+| Draft exit | AgentPlat | 40.99 | 135.55 | 32.94 | 68.0 |
+| Draft exit | LangGraph | 39.36 | 400.71 | 47.38 | 176.6 |
+| Draft exit | Mastra | 51.45 | 654.77 | 92.11 | 205.3 |
+| Receipt exit | AgentPlat | 37.52 | 131.07 | 30.46 | 68.2 |
+| Receipt exit | LangGraph | 30.12 | 391.56 | 37.46 | 176.5 |
+| Receipt exit | Mastra | 43.38 | 655.65 | 83.30 | 204.8 |
+
+With 18 samples per cell, LangGraph had the shortest work medians in all
+three scenarios, including draft recovery. AgentPlat had the lowest total
+process times. Do not pool these data with the macOS runs. Virtualization,
+storage and PostgreSQL patch versions also changed. Both environments used
+the same operator and machine.
 
 ## Limits and review
 

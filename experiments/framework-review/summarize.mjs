@@ -25,6 +25,14 @@ export async function summarize(reports) {
   );
   const samples = [];
   for (const report of reports) {
+    for (const key of ["platform", "arch", "postgres", "node"]) {
+      assert.ok(typeof report[key] === "string" && report[key].length > 0);
+      assert.equal(
+        report[key],
+        reports[0][key],
+        "Summarize each environment separately",
+      );
+    }
     assert.equal(report.status, "passed");
     assert.equal(report.rounds, 18);
     assert.deepEqual(report.hashes, hashes, "Source or lockfile changed");
