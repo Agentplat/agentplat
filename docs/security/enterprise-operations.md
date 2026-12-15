@@ -105,9 +105,11 @@ The [local restore example](../../examples/enterprise-operations/README.md#priva
 checks the optional actor conversation ledger after restoring a snapshot
 that predates a withdrawal. It uses a separate receipt database and compares
 two tenant layouts. A failed replay leaves application traffic disabled.
-The second restore verifies absence from the next logical backup. This
-exercise does not cover all application stores, backups under retention
-holds, external processors or physical erasure.
+The second restore verifies absence from the next logical backup. The
+[expiry exercise](../../examples/enterprise-operations/README.md#backup-expiry-and-transfer)
+retains one restricted backup through a synthetic hold, then reconciles
+interrupted removal. External processors, other stores and physical erasure
+remain outside this exercise.
 
 ## Audit coverage and availability
 
@@ -198,6 +200,11 @@ destructive schema reversals under the recovery gates above. See the existing
 [Rooms deployment example](../../examples/rooms-api/) for migration, health
 checks and process shutdown. Add external database topology and resource limits
 during deployment qualification.
+
+The [two-version rehearsal](../../examples/enterprise-operations/README.md#recover-pending-work-across-a-rooms-upgrade)
+covers Rooms 020 to 021 with stopped old writers. The
+[isolated deployment](../../examples/enterprise-operations/README.md#isolated-local-deployment)
+uses preloaded containers, a separate migration step and a local model.
 
 ## Review worksheet
 

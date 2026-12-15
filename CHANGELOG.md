@@ -6,6 +6,11 @@ the source, publication method, workflow and available manifest digests.
 
 ## Unreleased
 
+- Add local rehearsals for backup expiry, owner changes, recovery of pending
+  Room tasks across upgrades and inference in an isolated Docker network.
+- Compare the same synthetic purchase review with volatile and durable
+  decision storage, including process exit before host acknowledgement.
+
 - Exercise private conversation withdrawal across PostgreSQL backup, interrupted
   recovery and a second restore with row policies and separate schemas.
 - Distinguish explicit task denial from draft replacement in the local Room

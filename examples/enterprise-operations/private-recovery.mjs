@@ -170,7 +170,7 @@ async function replay(pool, ledger, schema, interrupt = false) {
   }
 }
 
-async function exercise({ create, openPool, dump, restore }, mode) {
+async function exercise({ create, openPool, dump, restore, expire }, mode) {
   const shared = mode === "policies";
   const schemaFor = (t) => (shared ? "shared" : t);
   const schemas = [...new Set(tenants.map(schemaFor))];
@@ -355,7 +355,10 @@ async function exercise({ create, openPool, dump, restore }, mode) {
       }
     }
     // The same identifiers still work for a permitted queued job in beta.
+    const retention = await expire(mode, ledger);
+    await assert.rejects(queued(), denied);
     const staleDispatches = sends;
+    assert.equal(staleDispatches, 0);
     const control = conversations(clean, "beta", schemaFor("beta"), () => true);
     await queued(control, b);
     assert.equal(sends, 1);
@@ -370,6 +373,7 @@ async function exercise({ create, openPool, dump, restore }, mode) {
       retained: retainedCount,
       staleDispatches,
       authorizedDispatches: sends - staleDispatches,
+      retention,
     };
   } finally {
     await Promise.all(pools.map((pool) => pool.end()));
