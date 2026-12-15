@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { RoomService } from "@agentplat/rooms";
+import { rehearseExpiry } from "./backup-retention.mjs";
+import { verifyActiveUpgrade } from "./active-upgrade.mjs";
 import { verifyPrivateRecovery } from "./private-recovery.mjs";
 import {
   PostgresAgentRoomOperationalEventStore,
@@ -248,8 +250,16 @@ try {
   }
   // Private data has a separate ledger and recovery gate. Keep it out of
   // the timing objectives for the shared Room exercise above.
-  const privateRecovery = await verifyPrivateRecovery({
+  const cluster = {
     openPool,
+    expire: (mode, ledger) => {
+      assert.ok(["policies", "schemas"].includes(mode));
+      return rehearseExpiry(
+        join(directory, mode + ".dump"),
+        join(directory, mode + "_restored.dump"),
+        ledger,
+      );
+    },
     create: (name) => pg("createdb", ...connectionArgs, name),
     dump: (name) =>
       pg(
@@ -270,11 +280,21 @@ try {
         to,
         join(directory, from + ".dump"),
       ),
-  });
+  };
+  const privateRecovery = await verifyPrivateRecovery(cluster);
+  const args = process.argv.slice(2);
+  assert.ok(
+    args.length === 0 || args.length === 2,
+    "Supply both installed node_modules paths",
+  );
+  const upgrade = args.length
+    ? await verifyActiveUpgrade(cluster, ...args)
+    : undefined;
   console.log(
     JSON.stringify(
       {
         privateRecovery,
+        upgrade,
         objectives,
         observed,
         domainEvents: expected.events.length,
