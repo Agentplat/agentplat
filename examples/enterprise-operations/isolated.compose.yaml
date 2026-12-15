@@ -1,0 +1,60 @@
+# Standalone local rehearsal. No published ports and no external network.
+x-app: &app
+  image: ${ROOMS_TEST_IMAGE:?Build the Rooms API image first}
+  pull_policy: never
+  mem_limit: 512m
+  cpus: 1.0
+  environment: &db
+    PGHOST: postgres
+    PGDATABASE: rehearsal
+    PGUSER: rehearsal
+    PGPASSWORD: ${REHEARSAL_PASSWORD:?Use the rehearsal script}
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    pull_policy: never
+    mem_limit: 512m
+    cpus: 1.0
+    environment:
+      POSTGRES_DB: rehearsal
+      POSTGRES_USER: rehearsal
+      POSTGRES_PASSWORD: ${REHEARSAL_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rehearsal -d rehearsal"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *app
+    command: ["node", "scripts/migrate.mjs"]
+  model:
+    image: ghcr.io/ggml-org/llama.cpp@sha256:d7bc6cb6d0c55b20fa7e61fc2dc1398190b89e8911b9cac146fe2aee7a9efcbe
+    pull_policy: never
+    mem_limit: 2g
+    cpus: 2.0
+    volumes:
+      - type: bind
+        source: ${MODEL_FILE:?Provide a verified model file}
+        target: /model.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["-m", "/model.gguf", "--host", "0.0.0.0", "--port", "8080", "-a", "local", "-c", "2048", "-np", "1", "-ngl", "0", "--seed", "42", "--temp", "0", "-n", "64", "--api-key", "${REHEARSAL_MODEL_KEY}"]
+  api:
+    <<: *app
+    init: true
+    stop_grace_period: 15s
+    environment:
+      <<: *db
+      PROPOSAL_MODEL_MODE: live
+      PROPOSAL_MODEL: local
+      PROPOSAL_BASE_URL: http://model:8080/v1
+      PROPOSAL_API_KEY: ${REHEARSAL_MODEL_KEY}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>{if(!r.ok) process.exit(1)})"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+networks:
+  default:
+    internal: true
